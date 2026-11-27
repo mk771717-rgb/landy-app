@@ -1944,7 +1944,6 @@
         };
 
         function renderClientSelfRegistrationScreen(container, preselectedVilla = null) {
-            const villas = window.appState.villas || [];
             container.innerHTML = `
                 <div class="max-w-lg mx-auto bg-white rounded-3xl border border-slate-200 shadow-lg p-6 sm:p-8 space-y-6">
                     <div class="text-center space-y-2">
@@ -1955,19 +1954,9 @@
                         <p class="text-xs sm:text-sm font-bold text-slate-500">
                             ${preselectedVilla
                                 ? `أهلاً بك! أكّد بياناتك لربط (${preselectedVilla.number}) بهاتفك ومتابعة جميع الزيارات والصور لحظياً.`
-                                : 'اختر فيلتك المسجلة أو سجّل بيانات فيلتك الآن لمتابعة زيارات الصيانة والصور لحظياً.'}
+                                : 'سجّل بيانات فيلتك الآن لمتابعة زيارات الصيانة والصور لحظياً.'}
                         </p>
                     </div>
-
-                    ${!preselectedVilla && villas.length > 0 ? `
-                        <div class="bg-landy-50/70 border border-landy-200 rounded-2xl p-4 space-y-3">
-                            <label class="block text-xs font-black text-landy-900">1. هل فيلتك مضافة بالفعل من المهندس؟ اخترها هنا:</label>
-                            <select id="client-reg-existing-select" onchange="prefillClientRegistrationFromVilla(this.value)" class="w-full bg-white border border-landy-300 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-extrabold text-slate-900">
-                                <option value="">-- اختر فيلتك من القائمة (أو سجّل كفيلا جديدة بالأسفل) --</option>
-                                ${villas.map(v => `<option value="${v.id}">${v.number} - ${v.owner} ${v.location ? `(${v.location})` : ''}</option>`).join('')}
-                            </select>
-                        </div>
-                    ` : ''}
 
                     <form onsubmit="completeClientSelfRegistration(event)" class="space-y-3.5">
                         <input type="hidden" id="client-reg-villa-id" value="${preselectedVilla ? preselectedVilla.id : ''}">
