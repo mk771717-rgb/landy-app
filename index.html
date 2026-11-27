@@ -3,6 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#3B6E11">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="Landy">
     <title>Landy for Landscape - منظومة الصيانة السحابية</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -59,6 +63,10 @@
 
                 <!-- أزرار الجوال السريعة -->
                 <div class="flex items-center gap-1.5 sm:hidden">
+                    <button type="button" onclick="triggerPwaInstall()" class="btn-pwa-install hidden items-center gap-1 text-[10px] font-black bg-landy-700 text-white px-2.5 py-1 rounded-full shadow-2xs">
+                        <i data-lucide="download" class="w-3 h-3"></i>
+                        <span>تثبيت</span>
+                    </button>
                     <button type="button" onclick="openCloudSetupModal()" id="sync-status-pill-mobile" class="inline-flex items-center gap-1 text-[10px] font-extrabold bg-landy-50 text-landy-700 border border-landy-200 px-2 py-1 rounded-full transition-colors">
                         <span id="sync-status-dot-mobile" class="w-1.5 h-1.5 rounded-full bg-landy-600"></span>
                         <span id="sync-status-text-mobile">متصل</span>
@@ -204,7 +212,7 @@
                 <div class="pt-3 border-t border-slate-100 space-y-2">
                     <label class="block text-xs font-extrabold text-slate-700">رابط استضافة التطبيق العام (لإرساله للعملاء)</label>
                     <input type="url" dir="ltr" id="public-app-url-input" placeholder="https://landy-landscape.netlify.app" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold text-left focus:outline-none focus:border-landy-700">
-                    <p class="text-[11px] font-bold text-slate-500">ارفع ملف التطبيق على استضافة مجانية مثل (Netlify Drop أو Firebase Hosting) وضع رابطه الدائم هنا ليتم إرساله للعملاء بدلاً من رابط المعاينة المؤقت.</p>
+                    <p class="text-[11px] font-bold text-slate-500">ارفع ملف التطبيق على استضافة مجانية مثل (Netlify Drop أو Firebase Hosting أو GitHub Pages) وضع رابطه الدائم هنا ليتم إرساله للعملاء بدلاً من رابط المعاينة المؤقت.</p>
                 </div>
             </form>
         </div>
@@ -226,6 +234,41 @@
                 <button type="button" onclick="closeModal('reset-demo-modal')" class="px-4 py-2.5 rounded-xl text-xs font-extrabold text-slate-600 hover:bg-slate-100">تراجع</button>
                 <button type="button" onclick="confirmClearAllVillas()" class="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-700 text-white shadow-xs">نعم، امسح الكل وابدأ من جديد</button>
             </div>
+        </div>
+    </div>
+
+    <!-- نافذة تأكيد حذف فيلا واحدة عند خروج العميل من الصيانة -->
+    <div id="delete-villa-modal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div class="flex items-center gap-3 text-rose-700">
+                <div class="p-2.5 bg-rose-100 rounded-2xl">
+                    <i data-lucide="user-minus" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-base font-black text-slate-900">حذف فيلا / خروج عميل من الصيانة</h3>
+            </div>
+            <p id="delete-villa-confirm-text" class="text-xs sm:text-sm font-bold text-slate-600 leading-relaxed">
+                هل أنت متأكد من حذف هذه الفيلا من المنظومة ومن السحابة؟
+            </p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" onclick="closeModal('delete-villa-modal')" class="px-4 py-2.5 rounded-xl text-xs font-extrabold text-slate-600 hover:bg-slate-100">إلغاء</button>
+                <button type="button" id="btn-confirm-delete-villa" class="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-700 text-white shadow-xs">تأكيد المسح</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- نافذة عرض جميع الفيلات المشتركة عند الضغط على "فيلات" -->
+    <div id="subscribed-villas-modal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[85vh] flex flex-col">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
+                    <i data-lucide="building-2" class="w-5 h-5 text-landy-700"></i>
+                    <span id="subscribed-villas-modal-title">الفيلات المشتركة</span>
+                </h3>
+                <button type="button" onclick="closeModal('subscribed-villas-modal')" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div id="subscribed-villas-modal-list" class="space-y-2.5 overflow-y-auto flex-1 pr-1"></div>
         </div>
     </div>
 
@@ -299,6 +342,36 @@
         </div>
     </div>
 
+    <!-- نافذة شرح تثبيت التطبيق على آيفون أو المتصفح -->
+    <div id="pwa-guide-modal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
+                    <i data-lucide="smartphone" class="w-5 h-5 text-landy-700"></i>
+                    <span>تثبيت تطبيق Landy على الهاتف</span>
+                </h3>
+                <button type="button" onclick="closeModal('pwa-guide-modal')" class="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="space-y-3 text-xs sm:text-sm font-bold text-slate-700 leading-relaxed">
+                <div class="p-3.5 rounded-2xl bg-landy-50 border border-landy-200 space-y-1.5">
+                    <div class="font-black text-landy-900">على هاتف آيفون (Safari):</div>
+                    <div>1. اضغط على زر المشاركة (مربع وبداخله سهم للأعلى) في شريط سفاري.</div>
+                    <div>2. اختر <strong>"إضافة إلى الشاشة الرئيسية" (Add to Home Screen)</strong> ثم اضغط إضافة.</div>
+                </div>
+                <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+                    <div class="font-black text-slate-900">على هاتف أندرويد (Chrome):</div>
+                    <div>1. اضغط على النقاط الثلاث (⋮) أعلى المتصفح.</div>
+                    <div>2. اختر <strong>"تثبيت التطبيق" (Install app)</strong> أو <strong>"إضافة إلى الشاشة الرئيسية"</strong>.</div>
+                </div>
+            </div>
+            <div class="flex justify-end pt-1">
+                <button type="button" onclick="closeModal('pwa-guide-modal')" class="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-landy-700 text-white">فهمت</button>
+            </div>
+        </div>
+    </div>
+
     <!-- نافذة عرض الصور بحجم كامل -->
     <div id="photo-lightbox-modal" onclick="closeModal('photo-lightbox-modal')" class="fixed inset-0 bg-slate-950/90 z-50 hidden items-center justify-center p-4 no-print">
         <div class="max-w-3xl w-full space-y-3" onclick="event.stopPropagation()">
@@ -329,6 +402,7 @@
         let lastSyncedHash = '';
         let syncPollingTimer = null;
         let isPushingToCloud = false;
+        let deferredPwaPrompt = null;
 
         const visitPhotosCache = {};
         const inFlightPhotoFetches = {};
@@ -358,6 +432,105 @@
                 window.lucide.createIcons();
             }
         }
+
+        // =========================================================
+        // 0. دعم التثبيت كـ تطبيق مستقل (PWA Manifest & Service Worker)
+        // =========================================================
+        function isStandaloneAppMode() {
+            return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        }
+
+        function refreshPwaInstallButtons() {
+            const buttons = document.querySelectorAll('.btn-pwa-install');
+            const showBtn = !isStandaloneAppMode();
+            buttons.forEach(btn => {
+                btn.classList.toggle('hidden', !showBtn);
+                btn.classList.toggle('inline-flex', showBtn);
+            });
+            safeCreateIcons();
+        }
+
+        function setupPwaManifestAndWorker() {
+            const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#3B6E11"/><path d="M118 112 V386 H342" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M196 372 C196 266 204 188 228 124" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" fill="none"/><path d="M220 148 C178 92 122 78 86 106 C122 148 178 156 220 148 Z" fill="#A3E635"/><path d="M228 134 C270 72 326 64 362 98 C326 140 270 146 228 134 Z" fill="#FFFFFF"/><path d="M214 226 C164 176 108 170 74 204 C116 246 172 246 214 226 Z" fill="#FFFFFF"/><path d="M222 212 C278 164 334 164 368 198 C326 240 270 240 222 212 Z" fill="#A3E635"/></svg>`;
+            const iconDataUrl = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(iconSvg)));
+
+            const manifestObj = {
+                name: 'Landy for Landscape',
+                short_name: 'Landy',
+                description: 'منظومة إدارة ومتابعة صيانة الحدائق واللاندسكيب لعملاء Landy',
+                start_url: window.location.href,
+                scope: './',
+                display: 'standalone',
+                background_color: '#f8fafc',
+                theme_color: '#3B6E11',
+                dir: 'rtl',
+                lang: 'ar',
+                icons: [
+                    { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+                    { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+                ]
+            };
+
+            const existingManifest = document.querySelector('link[rel="manifest"]');
+            if (existingManifest) existingManifest.remove();
+            const manifestLink = document.createElement('link');
+            manifestLink.rel = 'manifest';
+            manifestLink.href = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifestObj));
+            document.head.appendChild(manifestLink);
+
+            const existingAppleIcon = document.querySelector('link[rel="apple-touch-icon"]');
+            if (existingAppleIcon) existingAppleIcon.remove();
+            const appleLink = document.createElement('link');
+            appleLink.rel = 'apple-touch-icon';
+            appleLink.href = iconDataUrl;
+            document.head.appendChild(appleLink);
+
+            if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+                const swCode = `
+                    const CACHE_NAME = 'landy-pwa-v1';
+                    self.addEventListener('install', e => {
+                        self.skipWaiting();
+                    });
+                    self.addEventListener('activate', e => {
+                        e.waitUntil(self.clients.claim());
+                    });
+                    self.addEventListener('fetch', e => {
+                        if (e.request.method !== 'GET') return;
+                        e.respondWith(
+                            fetch(e.request).catch(() => caches.match(e.request))
+                        );
+                    });
+                `;
+                const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                const swUrl = URL.createObjectURL(swBlob);
+                navigator.serviceWorker.register(swUrl).catch(() => {});
+            }
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPwaPrompt = e;
+            refreshPwaInstallButtons();
+        });
+
+        window.addEventListener('appinstalled', () => {
+            deferredPwaPrompt = null;
+            refreshPwaInstallButtons();
+            showToast("تم تثبيت تطبيق Landy على هاتفك بنجاح!");
+        });
+
+        window.triggerPwaInstall = async function() {
+            if (deferredPwaPrompt) {
+                deferredPwaPrompt.prompt();
+                const choice = await deferredPwaPrompt.userChoice;
+                if (choice && choice.outcome === 'accepted') {
+                    deferredPwaPrompt = null;
+                    refreshPwaInstallButtons();
+                }
+                return;
+            }
+            openModal('pwa-guide-modal');
+        };
 
         // =========================================================
         // 1. إدارة شعار Landy for Landscape (فيكتور + مخصص)
@@ -818,10 +991,13 @@
 
             if (kpiBar) {
                 kpiBar.innerHTML = `
-                    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-                        <div class="text-xs font-extrabold text-slate-500">إجمالي الفيلات</div>
-                        <div class="text-2xl font-black text-slate-900 mt-1">${villas.length} <span class="text-xs font-bold text-landy-700">فيلا</span></div>
-                    </div>
+                    <button type="button" onclick="openSubscribedVillasModal()" class="text-right bg-white p-4 rounded-2xl border border-slate-200 hover:border-landy-600 shadow-2xs transition group">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-extrabold text-slate-500">إجمالي الفيلات</span>
+                            <i data-lucide="chevron-left" class="w-4 h-4 text-slate-400 group-hover:text-landy-700"></i>
+                        </div>
+                        <div class="text-2xl font-black text-slate-900 mt-1">${villas.length} <span onclick="event.stopPropagation(); openSubscribedVillasModal();" class="text-xs font-extrabold underline decoration-landy-400 text-landy-700 cursor-pointer">فيلات</span></div>
+                    </button>
                     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
                         <div class="text-xs font-extrabold text-slate-500">الزيارات المنفذة</div>
                         <div class="text-2xl font-black text-landy-700 mt-1">${totalVisitsDone} <span class="text-xs font-bold text-slate-400">/ ${villas.length * 4}</span></div>
@@ -915,7 +1091,6 @@
 
             editorEl.innerHTML = `
                 <div class="space-y-5">
-                    <!-- رأس بطاقة الفيلا -->
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                         <div>
                             <div class="flex items-center gap-2">
@@ -934,13 +1109,13 @@
                                 <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
                                 <span>واتساب العميل</span>
                             </button>
-                            <button type="button" onclick="deleteSingleVilla('${villa.id}')" class="p-2 rounded-xl text-xs font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200" title="حذف هذه الفيلا">
+                            <button type="button" onclick="openDeleteVillaModal('${villa.id}')" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center gap-1" title="حذف الفيلا / خروج العميل من الصيانة">
                                 <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                <span>مسح العميل</span>
                             </button>
                         </div>
                     </div>
 
-                    <!-- تبويبات الزيارات الأربع -->
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         ${villa.visits.map((vItem, idx) => {
                             const doneCount = vItem.tasks.filter(t => t.done).length;
@@ -958,7 +1133,6 @@
                         }).join('')}
                     </div>
 
-                    <!-- تاريخ الزيارة والملاحظات -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
                         <div>
                             <label class="block text-xs font-extrabold text-slate-700 mb-1">تاريخ تنفيذ ${visit.title}</label>
@@ -970,7 +1144,6 @@
                         </div>
                     </div>
 
-                    <!-- قائمة مهام الزيارة -->
                     <div class="space-y-2">
                         <div class="flex items-center justify-between">
                             <span class="text-xs font-black text-slate-800">بنود الصيانة في ${visit.title}:</span>
@@ -984,7 +1157,6 @@
                         `).join('')}
                     </div>
 
-                    <!-- رفع صور قبل وبعد -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                         <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
                             <div class="flex items-center justify-between">
@@ -1001,7 +1173,7 @@
 
                         <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
                             <div class="flex items-center justify-between">
-                                <span class="text-xs font-black text-landy-700">صورة بعد الصيانة</span>
+                                <span class="text-xs font-black text-slate-700">صورة بعد الصيانة</span>
                                 <label class="text-xs font-extrabold text-landy-700 cursor-pointer hover:underline">
                                     + رفع صورة
                                     <input type="file" accept="image/*" onchange="handleAdminPhotoUpload(event, '${villa.id}', ${visitIdx}, 'photoAfter')" class="hidden">
@@ -1251,6 +1423,70 @@
             showToast(`تمت إضافة (${number}) بنجاح!`);
         };
 
+        let pendingDeleteVillaId = null;
+
+        window.openDeleteVillaModal = function(villaId) {
+            const villa = (window.appState.villas || []).find(v => v.id === villaId);
+            if (!villa) return;
+            pendingDeleteVillaId = villaId;
+            const textEl = document.getElementById('delete-villa-confirm-text');
+            if (textEl) {
+                textEl.textContent = `هل تريد حذف (${villa.number} - ${villa.owner}) لخروجه من الصيانة؟ سيتم مسح بياناته وتقاريره نهائياً.`;
+            }
+            const confirmBtn = document.getElementById('btn-confirm-delete-villa');
+            if (confirmBtn) {
+                confirmBtn.onclick = async function() {
+                    const targetId = pendingDeleteVillaId;
+                    pendingDeleteVillaId = null;
+                    closeModal('delete-villa-modal');
+                    closeModal('subscribed-villas-modal');
+                    if (targetId) {
+                        await deleteSingleVilla(targetId);
+                    }
+                };
+            }
+            openModal('delete-villa-modal');
+        };
+
+        window.openSubscribedVillasModal = function() {
+            const villas = window.appState.villas || [];
+            const titleEl = document.getElementById('subscribed-villas-modal-title');
+            const listEl = document.getElementById('subscribed-villas-modal-list');
+            if (titleEl) {
+                titleEl.textContent = `الفيلات المشتركة معك (${villas.length})`;
+            }
+            if (listEl) {
+                if (villas.length === 0) {
+                    listEl.innerHTML = `<div class="p-6 text-center text-xs sm:text-sm font-bold text-slate-500 bg-slate-50 rounded-2xl">لا توجد فيلات مشتركة حالياً.</div>`;
+                } else {
+                    listEl.innerHTML = villas.map(v => {
+                        const stats = getVillaCompletionStats(v);
+                        const bStatus = v.billing?.status || 'unpaid';
+                        return `
+                            <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div class="space-y-0.5">
+                                    <div class="text-sm font-black text-slate-900">${v.number} - ${v.owner}</div>
+                                    <div class="text-xs font-bold text-slate-500">${v.location || 'بدون موقع'} • إنجاز ${stats.completedVisits}/4 زيارات</div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-[11px] font-black px-2.5 py-1 rounded-full ${bStatus === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                                        ${bStatus === 'paid' ? 'خالص' : 'مستحق'}
+                                    </span>
+                                    <button type="button" onclick="closeModal('subscribed-villas-modal'); setAdminTab('villas'); selectAdminVilla('${v.id}');" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-landy-700 hover:bg-landy-800 text-white">
+                                        فتح
+                                    </button>
+                                    <button type="button" onclick="openDeleteVillaModal('${v.id}')" class="p-1.5 rounded-xl text-xs font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200" title="مسح العميل">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+            openModal('subscribed-villas-modal');
+        };
+
         window.deleteSingleVilla = async function(villaId) {
             window.appState.villas = window.appState.villas.filter(v => v.id !== villaId);
             saveVillasToLocalCache(window.appState.villas);
@@ -1258,7 +1494,7 @@
             if (getConfiguredDbUrl()) {
                 await pushCoreStateToCloud();
             }
-            showToast("تم حذف الفيلا بنجاح");
+            showToast("تم مسح الفيلا بنجاح");
         };
 
         window.openResetDemoConfirmModal = function() {
@@ -1479,6 +1715,7 @@
             } else {
                 renderClientView();
             }
+            refreshPwaInstallButtons();
             safeCreateIcons();
         };
 
@@ -1693,18 +1930,23 @@
             const billingStatus = villa.billing?.status || 'unpaid';
 
             container.innerHTML = `
-                ${!window.appState.lockedVillaCode ? `
-                    <div class="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 no-print">
-                        <span class="text-xs font-extrabold text-amber-900">وضع المعاينة كعميل — اختر الفيلا للمعاينة:</span>
-                        <select onchange="selectClientVilla(this.value)" class="bg-white border border-amber-300 rounded-xl px-3 py-1.5 text-xs font-extrabold text-slate-900">
-                            ${villas.map(v => `<option value="${v.id}" ${v.id === villa.id ? 'selected' : ''}>${v.number} - ${v.owner}</option>`).join('')}
-                        </select>
-                    </div>
-                ` : `
-                    <div class="flex justify-end no-print">
-                        <button type="button" onclick="resetClientDeviceSession()" class="text-[11px] font-extrabold text-slate-500 hover:text-landy-700 underline">تبديل الفيلا / تعديل بيانات التسجيل</button>
-                    </div>
-                `}
+                <div class="flex flex-wrap items-center justify-between gap-2 no-print">
+                    <button type="button" onclick="triggerPwaInstall()" class="btn-pwa-install hidden items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-black bg-landy-700 hover:bg-landy-800 text-white shadow-xs transition">
+                        <i data-lucide="smartphone" class="w-4 h-4"></i>
+                        <span>تثبيت تطبيق Landy على الهاتف</span>
+                    </button>
+
+                    ${!window.appState.lockedVillaCode ? `
+                        <div class="flex-1 bg-amber-50 border border-amber-200 p-3 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <span class="text-xs font-extrabold text-amber-900">وضع المعاينة كعميل — اختر الفيلا:</span>
+                            <select onchange="selectClientVilla(this.value)" class="bg-white border border-amber-300 rounded-xl px-3 py-1.5 text-xs font-extrabold text-slate-900">
+                                ${villas.map(v => `<option value="${v.id}" ${v.id === villa.id ? 'selected' : ''}>${v.number} - ${v.owner}</option>`).join('')}
+                            </select>
+                        </div>
+                    ` : `
+                        <button type="button" onclick="resetClientDeviceSession()" class="text-[11px] font-extrabold text-slate-500 hover:text-landy-700 underline mr-auto">تبديل الفيلا / تعديل بيانات التسجيل</button>
+                    `}
+                </div>
 
                 <div class="bg-gradient-to-l from-[#3B6E11] to-emerald-700 text-white rounded-3xl p-6 shadow-lg space-y-4">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1834,6 +2076,7 @@
                 </div>
             `;
 
+            refreshPwaInstallButtons();
             safeCreateIcons();
 
             const photosArea = document.getElementById('client-visit-photos-area');
@@ -1949,7 +2192,7 @@
         window.copyGeneralClientPortalLink = function() {
             const shareLink = buildClientShareURL(null);
             if (!shareLink) {
-                showToast("تنبيه: أنت الآن في وضع المعاينة المؤقت (blob). ارفع ملف التطبيق على استضافة مجانية مثل Netlify Drop أو ضع رابط الاستضافة في (إعداد السحابة) ليعمل الرابط عند العملاء!", "warning");
+                showToast("تنبيه: أنت الآن في وضع المعاينة المؤقت (blob). ارفع ملف التطبيق على استضافة مجانية أو ضع رابط الاستضافة في (إعداد السحابة)!", "warning");
                 openCloudSetupModal();
                 return;
             }
@@ -1960,7 +2203,7 @@
         window.copyVillaDirectLink = function(villaId) {
             const shareLink = buildClientShareURL(villaId);
             if (!shareLink) {
-                showToast("تنبيه: أنت في وضع المعاينة المؤقت (blob). ضع رابط استضافة التطبيق الدائم في (إعداد السحابة) أولاً ليعمل الرابط عند العميل!", "warning");
+                showToast("تنبيه: أنت في وضع المعاينة المؤقت (blob). ضع رابط استضافة التطبيق الدائم في (إعداد السحابة) أولاً!", "warning");
                 openCloudSetupModal();
                 return;
             }
@@ -1973,7 +2216,7 @@
             if (!villa) return;
             const shareLink = buildClientShareURL(villaId);
             if (!shareLink) {
-                showToast("تنبيه: ضع رابط استضافة التطبيق الدائم في (إعداد السحابة) أولاً حتى لا يرسل رابط معاينة مؤقت للعميل!", "warning");
+                showToast("تنبيه: ضع رابط استضافة التطبيق الدائم في (إعداد السحابة) أولاً!", "warning");
                 openCloudSetupModal();
                 return;
             }
@@ -1993,29 +2236,6 @@
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-        };
-
-        window.copyVillaDirectLink = function(villaId) {
-            const shareLink = buildClientShareURL(villaId);
-            const tempInput = document.createElement('input');
-            tempInput.value = shareLink;
-            document.body.appendChild(tempInput);
-            tempInput.select();
-            document.execCommand('copy');
-            document.body.removeChild(tempInput);
-            showToast(`تم نسخ الرابط السحابي الذكي لـ (${villaId.toUpperCase()}) لإرساله للعميل`);
-        };
-
-        window.shareVillaViaWhatsApp = function(villaId) {
-            const villa = window.appState.villas.find(v => v.id === villaId);
-            if (!villa) return;
-            const shareLink = buildClientShareURL(villaId);
-            const msg = `مرحباً ${villa.owner}،\nيمكنكم متابعة تقرير صيانة حديقة (${villa.number}) والصور لحظياً من شركة Landy for Landscape عبر الرابط التالي:\n${shareLink}`;
-            const phone = (villa.phone || '').replace(/\D/g, '');
-            const waUrl = phone
-                ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
-                : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-            window.open(waUrl, '_blank');
         };
 
         window.handleCustomLogoUpload = async function(event) {
@@ -2097,6 +2317,7 @@
         }
 
         function bootInstantUI() {
+            setupPwaManifestAndWorker();
             detectUrlAndClientSession();
 
             const cachedVillas = loadVillasFromLocalCache();
@@ -2110,6 +2331,7 @@
 
             renderAllBrandLogos();
             applyUIMode();
+            refreshPwaInstallButtons();
             safeCreateIcons();
             startCloudPollingLoop();
         }
