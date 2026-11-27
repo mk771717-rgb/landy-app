@@ -388,6 +388,7 @@
     <!-- السكربت الكامل الموحد -->
     <script>
         const CACHE_VILLAS_KEY = 'landy_cache_villas_lite_v3';
+        const CACHE_DELETED_VILLAS_KEY = 'landy_deleted_villa_ids_v1';
         const CACHE_LOGO_KEY = 'landy_cache_brand_logo_v3';
         const CACHE_PHOTOS_PREFIX = 'landy_cache_photo_';
         const CLIENT_SESSION_KEY = 'landy_registered_client_v1';
@@ -417,6 +418,7 @@
 
         window.appState = {
             villas: [],
+            deletedVillaIds: [],
             role: 'admin',
             lockedVillaCode: null,
             isGeneralClientOnboarding: false,
@@ -431,6 +433,39 @@
             if (window.lucide && typeof window.lucide.createIcons === 'function') {
                 window.lucide.createIcons();
             }
+        }
+
+        function loadDeletedVillaIds() {
+            try {
+                const raw = localStorage.getItem(CACHE_DELETED_VILLAS_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveDeletedVillaIds(ids) {
+            try {
+                const unique = Array.from(new Set(ids || []));
+                window.appState.deletedVillaIds = unique;
+                localStorage.setItem(CACHE_DELETED_VILLAS_KEY, JSON.stringify(unique));
+            } catch (e) {}
+        }
+
+        function markVillaAsDeleted(villaId) {
+            if (!villaId) return;
+            const current = loadDeletedVillaIds();
+            if (!current.includes(villaId)) {
+                current.push(villaId);
+                saveDeletedVillaIds(current);
+            }
+        }
+
+        function unmarkVillaAsDeleted(villaId) {
+            if (!villaId) return;
+            const filtered = loadDeletedVillaIds().filter(id => id !== villaId);
+            saveDeletedVillaIds(filtered);
         }
 
         // =========================================================
@@ -587,53 +622,56 @@
         }
 
         function buildSeedVillas() {
+            const deletedSet = new Set(loadDeletedVillaIds());
             const sampleOwners = [
-                { num: "فيلا 1", owner: "م. أحمد المنصوري", loc: "مدينتي - B6 مجموعة 61", phone: "201001112233", fee: 1500, paid: true },
-                { num: "فيلا 2", owner: "د. سارة عبد الرحمن", loc: "الرحاب - المرحلة الرابعة", phone: "201002223344", fee: 1800, paid: true },
-                { num: "فيلا 3", owner: "أ. كريم محمود", loc: "التجمع الخامس - الشويفات", phone: "201003334455", fee: 1500, paid: false }
+                { id: 'v1', order: 1, num: "فيلا 1", owner: "م. أحمد المنصوري", loc: "مدينتي - B6 مجموعة 61", phone: "201001112233", fee: 1500, paid: true },
+                { id: 'v2', order: 2, num: "فيلا 2", owner: "د. سارة عبد الرحمن", loc: "الرحاب - المرحلة الرابعة", phone: "201002223344", fee: 1800, paid: true },
+                { id: 'v3', order: 3, num: "فيلا 3", owner: "أ. كريم محمود", loc: "التجمع الخامس - الشويفات", phone: "201003334455", fee: 1500, paid: false }
             ];
             const now = new Date();
             const cycleStartStr = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
             const monthInfo = getCurrentBillingMonthInfo();
             const visitNames = ["الزيارة الأولى", "الزيارة الثانية", "الزيارة الثالثة", "الزيارة الرابعة"];
 
-            return sampleOwners.map((item, idx) => {
-                const id = `v${idx + 1}`;
-                return {
-                    id,
-                    number: item.num,
-                    owner: item.owner,
-                    location: item.loc,
-                    phone: item.phone,
-                    monthlyFee: item.fee,
-                    order: idx + 1,
-                    cycleStart: cycleStartStr,
-                    clientRegistered: true,
-                    billing: {
-                        monthKey: monthInfo.key,
-                        status: item.paid ? 'paid' : 'unpaid',
-                        alertActive: !item.paid,
-                        paidDate: item.paid ? cycleStartStr : '',
-                        paymentMethod: item.paid ? 'تحويل بنكي' : '',
-                        paymentNote: ''
-                    },
-                    visits: [0, 1, 2, 3].map(vIdx => ({
-                        visitNumber: vIdx + 1,
-                        title: visitNames[vIdx],
-                        date: vIdx === 0 ? cycleStartStr : '',
-                        notes: vIdx === 0 ? 'تم قص النجيل وضبط رشاشات الري وتسميد الأحواض.' : '',
-                        hasPhotoBefore: false,
-                        hasPhotoAfter: false,
-                        tasks: STANDARD_TASKS.map((tText, tIdx) => ({
-                            id: `t-${id}-${vIdx}-${tIdx}`,
-                            text: tText,
-                            done: vIdx === 0,
-                            isCustom: false
-                        }))
-                    })),
-                    issues: []
-                };
-            });
+            return sampleOwners
+                .filter(item => !deletedSet.has(item.id))
+                .map((item) => {
+                    const id = item.id;
+                    return {
+                        id,
+                        number: item.num,
+                        owner: item.owner,
+                        location: item.loc,
+                        phone: item.phone,
+                        monthlyFee: item.fee,
+                        order: item.order,
+                        cycleStart: cycleStartStr,
+                        clientRegistered: true,
+                        billing: {
+                            monthKey: monthInfo.key,
+                            status: item.paid ? 'paid' : 'unpaid',
+                            alertActive: !item.paid,
+                            paidDate: item.paid ? cycleStartStr : '',
+                            paymentMethod: item.paid ? 'تحويل بنكي' : '',
+                            paymentNote: ''
+                        },
+                        visits: [0, 1, 2, 3].map(vIdx => ({
+                            visitNumber: vIdx + 1,
+                            title: visitNames[vIdx],
+                            date: vIdx === 0 ? cycleStartStr : '',
+                            notes: vIdx === 0 ? 'تم قص النجيل وضبط رشاشات الري وتسميد الأحواض.' : '',
+                            hasPhotoBefore: false,
+                            hasPhotoAfter: false,
+                            tasks: STANDARD_TASKS.map((tText, tIdx) => ({
+                                id: `t-${id}-${vIdx}-${tIdx}`,
+                                text: tText,
+                                done: vIdx === 0,
+                                isCustom: false
+                            }))
+                        })),
+                        issues: []
+                    };
+                });
         }
 
         function sanitizeVillaForLiteSync(villa) {
@@ -655,13 +693,18 @@
                 const raw = localStorage.getItem(CACHE_VILLAS_KEY);
                 if (!raw) return null;
                 const parsed = JSON.parse(raw);
-                return Array.isArray(parsed) ? parsed : null;
+                if (!Array.isArray(parsed)) return null;
+                const deletedSet = new Set(loadDeletedVillaIds());
+                return parsed.filter(v => v && !deletedSet.has(v.id));
             } catch (e) { return null; }
         }
 
         function saveVillasToLocalCache(villas) {
             try {
-                const lite = (villas || []).map(sanitizeVillaForLiteSync);
+                const deletedSet = new Set(loadDeletedVillaIds());
+                const lite = (villas || [])
+                    .filter(v => v && !deletedSet.has(v.id))
+                    .map(sanitizeVillaForLiteSync);
                 localStorage.setItem(CACHE_VILLAS_KEY, JSON.stringify(lite));
             } catch (e) {}
         }
@@ -741,18 +784,31 @@
             if (textMob) textMob.textContent = "متصل";
         }
 
+        function buildDeletedMapFromList(ids) {
+            const map = {};
+            (ids || []).forEach(id => {
+                if (id) map[id] = true;
+            });
+            return map;
+        }
+
         async function pushCoreStateToCloud() {
             const dbUrl = getConfiguredDbUrl();
             if (!dbUrl) return false;
             isPushingToCloud = true;
             updateSyncStatusBadge('syncing');
             try {
+                const deletedList = loadDeletedVillaIds();
+                const deletedSet = new Set(deletedList);
                 const villasMap = {};
                 (window.appState.villas || []).forEach(v => {
-                    villasMap[v.id] = sanitizeVillaForLiteSync(v);
+                    if (v && !deletedSet.has(v.id)) {
+                        villasMap[v.id] = sanitizeVillaForLiteSync(v);
+                    }
                 });
                 const payload = {
                     villas: villasMap,
+                    deletedVillas: buildDeletedMapFromList(deletedList),
                     brandLogo: customBrandLogoDataUrl || null,
                     updatedAt: Date.now()
                 };
@@ -762,7 +818,97 @@
                     body: JSON.stringify(payload)
                 });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                lastSyncedHash = JSON.stringify(window.appState.villas);
+                lastSyncedHash = JSON.stringify({
+                    villas: (window.appState.villas || []).filter(v => v && !deletedSet.has(v.id)),
+                    deleted: deletedList
+                });
+                updateSyncStatusBadge('connected');
+                return true;
+            } catch (err) {
+                updateSyncStatusBadge('error');
+                return false;
+            } finally {
+                isPushingToCloud = false;
+            }
+        }
+
+        async function deleteVillaFromCloudImmediately(villaId) {
+            if (!villaId) return false;
+            markVillaAsDeleted(villaId);
+            window.appState.villas = (window.appState.villas || []).filter(v => v && v.id !== villaId);
+            saveVillasToLocalCache(window.appState.villas);
+
+            const dbUrl = getConfiguredDbUrl();
+            if (!dbUrl) return true;
+
+            isPushingToCloud = true;
+            updateSyncStatusBadge('syncing');
+            try {
+                const deletedList = loadDeletedVillaIds();
+                await Promise.allSettled([
+                    fetch(`${dbUrl}/landy_state/villas/${encodeURIComponent(villaId)}.json`, { method: 'DELETE' }),
+                    fetch(`${dbUrl}/landy_photos/${encodeURIComponent(villaId)}_v0.json`, { method: 'DELETE' }),
+                    fetch(`${dbUrl}/landy_photos/${encodeURIComponent(villaId)}_v1.json`, { method: 'DELETE' }),
+                    fetch(`${dbUrl}/landy_photos/${encodeURIComponent(villaId)}_v2.json`, { method: 'DELETE' }),
+                    fetch(`${dbUrl}/landy_photos/${encodeURIComponent(villaId)}_v3.json`, { method: 'DELETE' }),
+                    fetch(`${dbUrl}/landy_state/deletedVillas/${encodeURIComponent(villaId)}.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(true)
+                    }),
+                    fetch(`${dbUrl}/landy_state/deletedVillas.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(buildDeletedMapFromList(deletedList))
+                    }),
+                    fetch(`${dbUrl}/landy_state/updatedAt.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(Date.now())
+                    })
+                ]);
+                lastSyncedHash = JSON.stringify({
+                    villas: window.appState.villas,
+                    deleted: deletedList
+                });
+                updateSyncStatusBadge('connected');
+                return true;
+            } catch (err) {
+                updateSyncStatusBadge('error');
+                return false;
+            } finally {
+                isPushingToCloud = false;
+            }
+        }
+
+        async function deleteVillaFromCloudImmediately(villaId) {
+            if (!villaId) return false;
+            markVillaAsDeleted(villaId);
+            saveVillasToLocalCache(window.appState.villas);
+
+            const dbUrl = getConfiguredDbUrl();
+            if (!dbUrl) return true;
+
+            isPushingToCloud = true;
+            updateSyncStatusBadge('syncing');
+            try {
+                await Promise.allSettled([
+                    fetch(`${dbUrl}/landy_state/villas/${encodeURIComponent(villaId)}.json`, { method: 'DELETE' }),
+                    fetch(`${dbUrl}/landy_state/deletedVillas/${encodeURIComponent(villaId)}.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(true)
+                    }),
+                    fetch(`${dbUrl}/landy_state/updatedAt.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(Date.now())
+                    })
+                ]);
+                lastSyncedHash = JSON.stringify({
+                    villas: window.appState.villas,
+                    deleted: loadDeletedVillaIds()
+                });
                 updateSyncStatusBadge('connected');
                 return true;
             } catch (err) {
@@ -774,6 +920,9 @@
         }
 
         async function syncVillaToCloud(villa) {
+            if (villa && villa.id) {
+                unmarkVillaAsDeleted(villa.id);
+            }
             saveVillasToLocalCache(window.appState.villas);
             const dbUrl = getConfiguredDbUrl();
             if (!dbUrl) return;
@@ -787,7 +936,10 @@
                     body: JSON.stringify(cleanVilla)
                 });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                lastSyncedHash = JSON.stringify(window.appState.villas);
+                lastSyncedHash = JSON.stringify({
+                    villas: window.appState.villas,
+                    deleted: loadDeletedVillaIds()
+                });
                 updateSyncStatusBadge('connected');
             } catch (err) {
                 updateSyncStatusBadge('error');
@@ -805,15 +957,36 @@
                 const data = await res.json();
                 updateSyncStatusBadge('connected');
 
-                if (!data || typeof data !== 'object' || !data.villas) {
-                    if (isInitial && window.appState.villas.length > 0) {
+                if (!data || typeof data !== 'object') {
+                    if (isInitial) {
                         await pushCoreStateToCloud();
                     }
                     return;
                 }
 
-                const pulledVillas = Object.values(data.villas).sort((a, b) => (a.order || 99) - (b.order || 99));
-                const newHash = JSON.stringify(pulledVillas);
+                const remoteDeletedIds = data.deletedVillas && typeof data.deletedVillas === 'object'
+                    ? Object.keys(data.deletedVillas).filter(k => Boolean(data.deletedVillas[k]))
+                    : [];
+                const mergedDeletedSet = new Set([...loadDeletedVillaIds(), ...remoteDeletedIds]);
+                saveDeletedVillaIds(Array.from(mergedDeletedSet));
+
+                const rawVillasMap = data.villas && typeof data.villas === 'object' ? data.villas : {};
+                const pulledVillas = Object.values(rawVillasMap)
+                    .filter(v => v && v.id && !mergedDeletedSet.has(v.id))
+                    .sort((a, b) => (a.order || 99) - (b.order || 99));
+
+                const currentSavedProfile = getSavedClientProfile();
+                if (currentSavedProfile?.villaId && mergedDeletedSet.has(currentSavedProfile.villaId)) {
+                    try { localStorage.removeItem(CLIENT_SESSION_KEY); } catch (e) {}
+                    if (window.appState.lockedVillaCode === currentSavedProfile.villaId) {
+                        window.appState.lockedVillaCode = null;
+                    }
+                }
+
+                const newHash = JSON.stringify({
+                    villas: pulledVillas,
+                    deleted: Array.from(mergedDeletedSet).sort()
+                });
 
                 if (newHash !== lastSyncedHash) {
                     window.appState.villas = pulledVillas;
@@ -1371,6 +1544,7 @@
             if (!number || !owner) return;
 
             const newId = 'v_' + Date.now().toString(36);
+            unmarkVillaAsDeleted(newId);
             const now = new Date();
             const cycleStartStr = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
             const monthInfo = getCurrentBillingMonthInfo();
@@ -1431,7 +1605,7 @@
             pendingDeleteVillaId = villaId;
             const textEl = document.getElementById('delete-villa-confirm-text');
             if (textEl) {
-                textEl.textContent = `هل تريد حذف (${villa.number} - ${villa.owner}) لخروجه من الصيانة؟ سيتم مسح بياناته وتقاريره نهائياً.`;
+                textEl.textContent = `هل تريد حذف (${villa.number} - ${villa.owner}) لخروجه من الصيانة؟ سيتم مسح بياناته وتقاريره نهائياً من السحابة ومن جهاز العميل.`;
             }
             const confirmBtn = document.getElementById('btn-confirm-delete-villa');
             if (confirmBtn) {
@@ -1488,13 +1662,25 @@
         };
 
         window.deleteSingleVilla = async function(villaId) {
-            window.appState.villas = window.appState.villas.filter(v => v.id !== villaId);
+            markVillaAsDeleted(villaId);
+            window.appState.villas = (window.appState.villas || []).filter(v => v && v.id !== villaId);
+            const savedProfile = getSavedClientProfile();
+            if (savedProfile && savedProfile.villaId === villaId) {
+                try { localStorage.removeItem(CLIENT_SESSION_KEY); } catch (e) {}
+            }
+            if (window.appState.lockedVillaCode === villaId) {
+                window.appState.lockedVillaCode = null;
+            }
+            if (window.appState.selectedAdminVillaId === villaId) {
+                window.appState.selectedAdminVillaId = window.appState.villas[0]?.id || null;
+            }
+            if (window.appState.selectedClientVillaId === villaId) {
+                window.appState.selectedClientVillaId = window.appState.villas[0]?.id || null;
+            }
             saveVillasToLocalCache(window.appState.villas);
             renderAdminView();
-            if (getConfiguredDbUrl()) {
-                await pushCoreStateToCloud();
-            }
-            showToast("تم مسح الفيلا بنجاح");
+            await deleteVillaFromCloudImmediately(villaId);
+            showToast("تم مسح الفيلا نهائياً من المنظومة ومن السحابة");
         };
 
         window.openResetDemoConfirmModal = function() {
@@ -1502,7 +1688,10 @@
         };
 
         window.confirmClearAllVillas = async function() {
+            const currentIds = (window.appState.villas || []).map(v => v.id);
+            saveDeletedVillaIds([...loadDeletedVillaIds(), ...currentIds, 'v1', 'v2', 'v3']);
             window.appState.villas = [];
+            try { localStorage.removeItem(CLIENT_SESSION_KEY); } catch (e) {}
             saveVillasToLocalCache([]);
             closeModal('reset-demo-modal');
             renderAdminView();
@@ -1814,6 +2003,7 @@
                 : window.appState.villas.find(v => v.number.trim().toLowerCase() === number.toLowerCase());
 
             if (targetVilla) {
+                unmarkVillaAsDeleted(targetVilla.id);
                 targetVilla.owner = owner;
                 targetVilla.number = number;
                 targetVilla.phone = phone;
@@ -1822,6 +2012,7 @@
                 await syncVillaToCloud(targetVilla);
             } else {
                 const newId = 'v_' + Date.now().toString(36);
+                unmarkVillaAsDeleted(newId);
                 const now = new Date();
                 const cycleStartStr = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
                 const monthInfo = getCurrentBillingMonthInfo();
@@ -1897,13 +2088,23 @@
             if (!container) return;
 
             const savedProfile = getSavedClientProfile();
+            const deletedSet = new Set(loadDeletedVillaIds());
 
-            if (window.appState.isGeneralClientOnboarding && !savedProfile?.villaId) {
+            if (savedProfile?.villaId && deletedSet.has(savedProfile.villaId)) {
+                try { localStorage.removeItem(CLIENT_SESSION_KEY); } catch (e) {}
+                if (window.appState.lockedVillaCode === savedProfile.villaId) {
+                    window.appState.lockedVillaCode = null;
+                }
+            }
+
+            const activeSavedProfile = getSavedClientProfile();
+
+            if (window.appState.isGeneralClientOnboarding && !activeSavedProfile?.villaId) {
                 renderClientSelfRegistrationScreen(container, null);
                 return;
             }
 
-            if (window.appState.lockedVillaCode && (!savedProfile || savedProfile.villaId !== window.appState.lockedVillaCode)) {
+            if (window.appState.lockedVillaCode && !deletedSet.has(window.appState.lockedVillaCode) && (!activeSavedProfile || activeSavedProfile.villaId !== window.appState.lockedVillaCode)) {
                 const target = villas.find(v => v.id === window.appState.lockedVillaCode);
                 if (target && !target.clientRegistered) {
                     renderClientSelfRegistrationScreen(container, target);
@@ -1914,8 +2115,8 @@
             if (!villas.length) {
                 container.innerHTML = `
                     <div class="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-3">
-                        <h3 class="text-base font-black text-slate-900">لا توجد فيلات مضافة للمعاينة حالياً</h3>
-                        <p class="text-xs font-bold text-slate-500">أضف فيلا من "لوحة المهندس" أو أرسل رابط تسجيل العملاء ليقوم العميل بإضافة فيلته بنفسه.</p>
+                        <h3 class="text-base font-black text-slate-900">لا توجد فيلات نشطة للمعاينة حالياً</h3>
+                        <p class="text-xs font-bold text-slate-500">إذا تم إنهاء تعاقد الفيلا أو مسحها من الإدارة فلن تظهر في القائمة.</p>
                         <button type="button" onclick="switchRole('admin')" class="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-landy-700 text-white">العودة للوحة المهندس</button>
                     </div>
                 `;
@@ -2287,10 +2488,21 @@
 
             const modeParam = urlParams.get('mode');
             const savedProfile = getSavedClientProfile();
+            const deletedSet = new Set(loadDeletedVillaIds());
+
+            if (savedProfile?.villaId && deletedSet.has(savedProfile.villaId)) {
+                try { localStorage.removeItem(CLIENT_SESSION_KEY); } catch (e) {}
+            }
 
             if (vParam) {
                 const normalized = vParam.trim().toLowerCase();
                 if (/^v([0-9]+|_[a-z0-9]+)$/.test(normalized)) {
+                    if (deletedSet.has(normalized)) {
+                        window.appState.lockedVillaCode = null;
+                        window.appState.isGeneralClientOnboarding = true;
+                        window.appState.role = 'client';
+                        return;
+                    }
                     window.appState.lockedVillaCode = normalized;
                     window.appState.selectedClientVillaId = normalized;
                     window.appState.role = 'client';
@@ -2300,7 +2512,7 @@
 
             if (modeParam === 'client') {
                 window.appState.role = 'client';
-                if (savedProfile && savedProfile.villaId) {
+                if (savedProfile && savedProfile.villaId && !deletedSet.has(savedProfile.villaId)) {
                     window.appState.lockedVillaCode = savedProfile.villaId;
                     window.appState.selectedClientVillaId = savedProfile.villaId;
                 } else {
@@ -2309,7 +2521,7 @@
                 return;
             }
 
-            if (savedProfile && savedProfile.villaId) {
+            if (savedProfile && savedProfile.villaId && !deletedSet.has(savedProfile.villaId)) {
                 window.appState.lockedVillaCode = savedProfile.villaId;
                 window.appState.selectedClientVillaId = savedProfile.villaId;
                 window.appState.role = 'client';
@@ -2317,16 +2529,25 @@
         }
 
         function bootInstantUI() {
+            window.appState.deletedVillaIds = loadDeletedVillaIds();
             setupPwaManifestAndWorker();
             detectUrlAndClientSession();
 
             const cachedVillas = loadVillasFromLocalCache();
             if (cachedVillas !== null) {
                 window.appState.villas = cachedVillas;
-                lastSyncedHash = JSON.stringify(cachedVillas);
+                lastSyncedHash = JSON.stringify({
+                    villas: cachedVillas,
+                    deleted: window.appState.deletedVillaIds
+                });
             } else {
-                window.appState.villas = buildSeedVillas();
-                saveVillasToLocalCache(window.appState.villas);
+                const seeded = buildSeedVillas();
+                window.appState.villas = seeded;
+                saveVillasToLocalCache(seeded);
+                lastSyncedHash = JSON.stringify({
+                    villas: seeded,
+                    deleted: window.appState.deletedVillaIds
+                });
             }
 
             renderAllBrandLogos();
