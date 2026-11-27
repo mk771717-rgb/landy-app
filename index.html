@@ -180,6 +180,7 @@
             DB_URL: 'landy_cloud_db_url_v2',
             VILLAS: 'landy_villas_cache_v2',
             DELETED_IDS: 'landy_deleted_villa_ids_v2',
+            CLEARED_ALL_AT: 'landy_cleared_all_at_v2',
             CLIENT_SESSION: 'landy_client_session_v2',
             VIEW_STATE: 'landy_view_state_v2',
             SEEN_ALERTS: 'landy_seen_alerts_v2'
@@ -190,6 +191,7 @@
             role: 'admin', // 'admin' | 'client'
             adminTab: 'villas', // 'villas' | 'billing' | 'tickets'
             villas: [],
+            clearedAllAt: 0,
             selectedAdminVillaId: null,
             selectedClientVillaId: null,
             clientEvictedNotice: '',
@@ -200,6 +202,39 @@
 
         let pendingDeleteVillaId = null;
         let syncTimerId = null;
+
+        function parseTimestampMs(val) {
+            if (!val) return 0;
+            if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+            const parsed = new Date(val).getTime();
+            return Number.isFinite(parsed) ? parsed : 0;
+        }
+
+        function getClearedAllAt() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEYS.CLEARED_ALL_AT);
+                const num = Number(raw || 0);
+                return Math.max(Number(window.appState?.clearedAllAt || 0), Number.isFinite(num) ? num : 0);
+            } catch (e) {
+                return Number(window.appState?.clearedAllAt || 0);
+            }
+        }
+
+        function setClearedAllAt(tsMs) {
+            const cleanMs = Math.max(0, Number(tsMs || Date.now()) || Date.now());
+            window.appState.clearedAllAt = cleanMs;
+            try {
+                localStorage.setItem(STORAGE_KEYS.CLEARED_ALL_AT, String(cleanMs));
+            } catch (e) {}
+            return cleanMs;
+        }
+
+        function clearClearedAllMarker() {
+            window.appState.clearedAllAt = 0;
+            try {
+                localStorage.removeItem(STORAGE_KEYS.CLEARED_ALL_AT);
+            } catch (e) {}
+        }
 
         /**
          * عرض رسالة تنبيه مؤقتة (بديل آمن عن alert)
@@ -443,6 +478,22 @@
             }
         }
 
+        async function fetchCloudClearedAllAt() {
+            const dbUrl = getCloudDbUrl();
+            if (!dbUrl) return getClearedAllAt();
+            try {
+                const res = await fetch(`${dbUrl}/meta/cleared_all_at.json?t=${Date.now()}`, { cache: 'no-store' });
+                if (!res.ok) return getClearedAllAt();
+                const data = await res.json();
+                const remoteTs = typeof data === 'object' && data !== null ? parseTimestampMs(data.clearedAllAt) : parseTimestampMs(data);
+                const mergedTs = Math.max(getClearedAllAt(), remoteTs);
+                if (mergedTs > 0) setClearedAllAt(mergedTs);
+                return mergedTs;
+            } catch (e) {
+                return getClearedAllAt();
+            }
+        }
+
         /**
          * حفظ وقراءة الفيلات من التخزين المحلي
          */
@@ -454,6 +505,7 @@
 
         function loadLocalVillas() {
             const deleted = new Set(getDeletedVillaIds());
+            const clearedAt = getClearedAllAt();
             try {
                 const raw = localStorage.getItem(STORAGE_KEYS.VILLAS);
                 if (!raw) return [];
@@ -461,7 +513,7 @@
                 if (!Array.isArray(arr)) return [];
                 return arr
                     .map((v, idx) => normalizeVilla(v, idx))
-                    .filter(v => v.id && !deleted.has(v.id));
+                    .filter(v => v.id && !deleted.has(v.id) && (clearedAt <= 0 || parseTimestampMs(v.updatedAt) > clearedAt));
             } catch (e) {
                 return [];
             }
@@ -534,7 +586,9 @@
          */
         async function pushVillaToCloud(villa) {
             if (!villa || !villa.id) return false;
-            const normalized = normalizeVilla(villa);
+            const nowIso = new Date().toISOString();
+            const normalized = normalizeVilla(Object.assign({}, villa, { updatedAt: nowIso }));
+            clearClearedAllMarker();
             await clearVillaEvictedOnCloud(normalized.id);
 
             const idx = (window.appState.villas || []).findIndex(v => v.id === normalized.id);
@@ -562,6 +616,11 @@
                 });
 
                 await Promise.allSettled([
+                    fetch(`${dbUrl}/meta/cleared_all_at.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(0)
+                    }),
                     fetch(`${dbUrl}/villas.json`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
@@ -570,7 +629,7 @@
                     fetch(`${dbUrl}/landy_core_state.json`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ villas: payloadMap, updatedAt: new Date().toISOString() })
+                        body: JSON.stringify({ villas: payloadMap, updatedAt: nowIso })
                     }),
                     fetch(`${dbUrl}/landy_state/villas/${encodeURIComponent(normalized.id)}.json`, {
                         method: 'PUT',
@@ -596,6 +655,7 @@
             const dbUrl = getCloudDbUrl();
             if (!dbUrl) return;
             try {
+                const nowIso = new Date().toISOString();
                 const payload = {};
                 (window.appState.villas || []).forEach(v => {
                     if (v && v.id) payload[v.id] = v;
@@ -609,7 +669,7 @@
                     fetch(`${dbUrl}/landy_core_state.json`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ villas: payload, updatedAt: new Date().toISOString() })
+                        body: JSON.stringify({ villas: payload, updatedAt: nowIso })
                     })
                 ]);
                 if (res.ok) updateSyncBadge(true, 'متصل لحظياً');
@@ -648,8 +708,9 @@
             return collected;
         }
 
-        function mergeVillasWithCloud(cloudData, cloudDeletedIds = []) {
+        function mergeVillasWithCloud(cloudData, cloudDeletedIds = [], clearedAllAtMs = 0) {
             const deleted = new Set([...getDeletedVillaIds(), ...cloudDeletedIds]);
+            const effectiveClearMs = Math.max(getClearedAllAt(), Number(clearedAllAtMs || 0));
             const mergedMap = new Map();
 
             if (cloudData && typeof cloudData === 'object') {
@@ -661,7 +722,11 @@
                     if (!rawVilla || typeof rawVilla !== 'object') return;
                     const resolvedId = String(rawVilla.id || k).trim();
                     if (!resolvedId || deleted.has(resolvedId)) return;
-                    mergedMap.set(resolvedId, normalizeVilla(Object.assign({ id: resolvedId }, rawVilla), idx));
+                    const normalized = normalizeVilla(Object.assign({ id: resolvedId }, rawVilla), idx);
+                    if (effectiveClearMs > 0 && parseTimestampMs(normalized.updatedAt) <= effectiveClearMs) {
+                        return;
+                    }
+                    mergedMap.set(resolvedId, normalized);
                 });
             }
 
@@ -669,14 +734,18 @@
                 if (!v || !v.id) return;
                 const id = String(v.id).trim();
                 if (deleted.has(id)) return;
+                const normalized = normalizeVilla(v, idx);
+                if (effectiveClearMs > 0 && parseTimestampMs(normalized.updatedAt) <= effectiveClearMs) {
+                    return;
+                }
                 if (!mergedMap.has(id)) {
-                    mergedMap.set(id, normalizeVilla(v, idx));
+                    mergedMap.set(id, normalized);
                 }
             });
 
             return Array.from(mergedMap.values()).sort((a, b) => {
-                const aTime = new Date(a.updatedAt || 0).getTime() || 0;
-                const bTime = new Date(b.updatedAt || 0).getTime() || 0;
+                const aTime = parseTimestampMs(a.updatedAt);
+                const bTime = parseTimestampMs(b.updatedAt);
                 return bTime - aTime;
             });
         }
@@ -732,10 +801,11 @@
                 return;
             }
             try {
-                const [res, rootRes, cloudDeletedIds] = await Promise.all([
+                const [res, rootRes, cloudDeletedIds, clearedAllAtMs] = await Promise.all([
                     fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' }),
                     fetch(`${dbUrl}/.json?t=${Date.now()}`, { cache: 'no-store' }),
-                    fetchCloudDeletedIds()
+                    fetchCloudDeletedIds(),
+                    fetchCloudClearedAllAt()
                 ]);
 
                 const combinedMap = {};
@@ -751,8 +821,15 @@
                     }
                 }
 
+                let rootClearedTs = clearedAllAtMs;
                 if (rootRes.ok) {
                     const rootJson = await rootRes.json();
+                    if (rootJson && typeof rootJson === 'object') {
+                        const metaClear = parseTimestampMs(rootJson.meta?.cleared_all_at || rootJson.clearedAllAt);
+                        if (metaClear > rootClearedTs) {
+                            rootClearedTs = setClearedAllAt(metaClear);
+                        }
+                    }
                     const fromRoot = extractVillasObjectFromCloudRoot(rootJson);
                     Object.keys(fromRoot).forEach(k => {
                         if (!combinedMap[k]) combinedMap[k] = fromRoot[k];
@@ -763,7 +840,7 @@
                 const evictedNow = handleClientEvictionIfRemoved(combinedMap, cloudDeletedIds);
 
                 const prevIds = new Set((window.appState.villas || []).map(v => v.id));
-                const merged = mergeVillasWithCloud(combinedMap, cloudDeletedIds);
+                const merged = mergeVillasWithCloud(combinedMap, cloudDeletedIds, rootClearedTs);
                 window.appState.villas = merged;
                 saveLocalVillas();
                 emitAdminRealtimeAlerts(merged);
@@ -957,6 +1034,7 @@
             const dbUrl = getCloudDbUrl();
             if (dbUrl) {
                 try {
+                    const nowIso = new Date().toISOString();
                     const remainingPayload = {};
                     window.appState.villas.forEach(v => {
                         if (v && v.id) remainingPayload[v.id] = v;
@@ -972,7 +1050,7 @@
                         fetch(`${dbUrl}/landy_core_state.json`, {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ villas: remainingPayload, updatedAt: new Date().toISOString() })
+                            body: JSON.stringify({ villas: remainingPayload, updatedAt: nowIso })
                         })
                     ]);
                 } catch (e) {}
@@ -991,11 +1069,13 @@
         }
 
         async function confirmClearAllVillas() {
+            const clearTimestamp = Date.now();
             const allIds = (window.appState.villas || []).map(v => v.id);
             for (const id of allIds) {
                 await markVillaEvictedOnCloud(id, 'مسح شامل');
             }
 
+            setClearedAllAt(clearTimestamp);
             window.appState.villas = [];
             window.appState.selectedAdminVillaId = null;
             window.appState.clientSubmitting = false;
@@ -1006,7 +1086,13 @@
             const dbUrl = getCloudDbUrl();
             if (dbUrl) {
                 try {
+                    const nowIso = new Date(clearTimestamp).toISOString();
                     await Promise.allSettled([
+                        fetch(`${dbUrl}/meta/cleared_all_at.json`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(clearTimestamp)
+                        }),
                         fetch(`${dbUrl}/villas.json`, {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
@@ -1015,7 +1101,7 @@
                         fetch(`${dbUrl}/landy_core_state.json`, {
                             method: 'PUT',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ villas: {}, updatedAt: new Date().toISOString() })
+                            body: JSON.stringify({ villas: {}, clearedAllAt: clearTimestamp, updatedAt: nowIso })
                         }),
                         fetch(`${dbUrl}/landy_state/villas.json`, {
                             method: 'PUT',
@@ -1526,6 +1612,7 @@
          * تهيئة التطبيق عند التحميل
          */
         async function bootLandyApp() {
+            window.appState.clearedAllAt = getClearedAllAt();
             try {
                 const savedViewRaw = localStorage.getItem(STORAGE_KEYS.VIEW_STATE);
                 if (savedViewRaw) {
