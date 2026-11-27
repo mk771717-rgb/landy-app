@@ -1243,45 +1243,6 @@
             showToast('تم نسخ رابط الفيلا الخاص بالعميل ✓');
         }
 
-        // تحويل رقم هاتف العميل إلى رابط واتساب صالح (يدعم الأرقام المصرية 01xxxxxxxxx والدولية)
-        function buildClientWhatsAppUrl(rawPhone, villaLabel = '') {
-            if (!rawPhone) return '';
-            let digits = String(rawPhone).replace(/[^\d]/g, '');
-            if (!digits) return '';
-            if (digits.startsWith('00')) {
-                digits = digits.slice(2);
-            }
-            // تحويل الرقم المصري المحلي (11 رقم يبدأ بـ 01) إلى كود مصر 20
-            if (digits.length === 11 && digits.startsWith('01')) {
-                digits = '20' + digits.slice(1);
-            } else if (digits.length === 10 && digits.startsWith('1')) {
-                digits = '20' + digits;
-            }
-            const greeting = villaLabel
-                ? encodeURIComponent(`مرحباً بك، بخصوص متابعة صيانة ${villaLabel} من فريق Landy for Landscape`)
-                : '';
-            return greeting ? `https://wa.me/${digits}?text=${greeting}` : `https://wa.me/${digits}`;
-        }
-
-        function renderWhatsAppActionButton(rawPhone, villaLabel = '', compact = false) {
-            const waUrl = buildClientWhatsAppUrl(rawPhone, villaLabel);
-            if (!waUrl) return '';
-            if (compact) {
-                return `
-                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="مراسلة العميل على واتساب" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition">
-                        <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
-                        <span>واتساب</span>
-                    </a>
-                `;
-            }
-            return `
-                <a href="${waUrl}" target="_blank" rel="noopener noreferrer" title="فتح محادثة واتساب مع العميل" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition">
-                    <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
-                    <span>واتساب العميل</span>
-                </a>
-            `;
-        }
-
         function startNewBillingCycleForAll() {
             const currentMonth = new Date().toISOString().slice(0, 7);
             window.appState.villas.forEach(v => {
@@ -1663,10 +1624,9 @@
                                 <span>${currentVilla.location || 'موقع الفيلا'}</span>
                             </div>
                             <h2 class="text-xl font-black text-slate-900">${currentVilla.number} — ${currentVilla.owner}</h2>
-                            <div class="text-xs font-bold text-slate-500 mt-0.5">${currentVilla.phone ? 'هاتف: ' + currentVilla.phone : 'لم يُسجل رقم هاتف'}</div>
+                            <div class="text-xs font-bold text-slate-500 mt-0.5">${currentVilla.phone ? 'هاتف: ' + currentVilla.phone : ''}</div>
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
-                            ${renderWhatsAppActionButton(currentVilla.phone, `${currentVilla.number} (${currentVilla.owner})`)}
                             <button type="button" onclick="copySpecificVillaClientLink('${currentVilla.id}')" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-landy-50 text-landy-800 border border-landy-200 hover:bg-landy-100 flex items-center gap-1.5">
                                 <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
                                 <span>نسخ رابط الفيلا</span>
@@ -1760,29 +1720,45 @@
                                 <div class="flex items-start justify-between">
                                     <div>
                                         <div class="text-sm font-black text-slate-900">${v.number} — ${v.owner}</div>
-                                        <div class="text-xs font-bold text-slate-500 mt-0.5">الاشتراك: ${v.monthlyFee} ج.م • شهر ${v.billingMonth}${v.phone ? ' • ' + v.phone : ''}</div>
+                                        <div class="text-xs font-bold text-slate-500 mt-0.5">الاشتراك: ${v.monthlyFee} ج.م • شهر ${v.billingMonth}</div>
                                         ${v.paymentNotifiedAt ? `<div class="text-[11px] font-bold text-amber-700 mt-0.5">آخر إشعار دفع: ${v.paymentNotifiedAt}</div>` : ''}
                                     </div>
                                     <span class="text-xs font-black px-2.5 py-1 rounded-full ${isPaid ? 'bg-emerald-100 text-emerald-800' : isReview ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}">
                                         ${isPaid ? 'تم السداد ✓' : isReview ? 'بانتظار التأكيد' : 'لم يُسدد بعد'}
                                     </span>
                                 </div>
-                                <div class="flex flex-wrap items-center gap-2">
+                                <div class="flex items-center gap-2">
                                     <button type="button" onclick="setVillaPaymentStatus('${v.id}', 'paid')" class="flex-1 py-2 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white">تأكيد السداد</button>
                                     <button type="button" onclick="setVillaPaymentStatus('${v.id}', 'unpaid')" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700">إعادة تعيين</button>
-                                    ${renderWhatsAppActionButton(v.phone, `${v.number} (${v.owner})`, true)}
                                 </div>
                             </div>
                         `;
                     }).join('')}
-<!-- ... existing ... -->
+                </div>
+            `;
+        }
+
+        function renderAdminTicketsTab() {
+            const box = document.getElementById('admin-tab-content-tickets');
+            if (!box) return;
+            const allTickets = [];
+            window.appState.villas.forEach(v => {
+                (v.tickets || []).forEach(t => allTickets.push({ villa: v, ticket: t }));
+            });
+            if (allTickets.length === 0) {
+                box.innerHTML = `<div class="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs font-bold text-slate-500">لا توجد بلاغات أو شكاوى من العملاء حالياً.</div>`;
+                return;
+            }
+            box.innerHTML = `
+                <div class="space-y-3">
+                    ${allTickets.map(({ villa, ticket }) => `
+                        <div class="bg-white p-4 rounded-2xl border ${ticket.status === 'open' ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'} shadow-2xs flex flex-wrap items-center justify-between gap-3">
                             <div class="space-y-1">
-                                <div class="text-sm font-black text-slate-900">${villa.number} — ${villa.owner}${villa.phone ? ' • ' + villa.phone : ''}</div>
+                                <div class="text-sm font-black text-slate-900">${villa.number} — ${villa.owner}</div>
                                 <div class="text-xs sm:text-sm font-bold text-slate-800">${ticket.message}</div>
                                 <div class="text-[11px] font-bold text-slate-400">${ticket.createdAt || ''}</div>
                             </div>
-                            <div class="flex items-center gap-2">
-                                ${renderWhatsAppActionButton(villa.phone, `${villa.number} (${villa.owner})`, true)}
+                            <div>
                                 ${ticket.status === 'open'
                                     ? `<button type="button" onclick="resolveTicket('${villa.id}', '${ticket.id}')" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-landy-700 text-white">تم الحل ✓</button>`
                                     : `<span class="text-xs font-black text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl">تم الحل ✓</span>`}
