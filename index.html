@@ -514,7 +514,11 @@
         const DEFAULT_PUBLIC_APP_URL = 'https://mk771717-rgb.github.io/landy-app/';
 
         function getCloudDbUrl() {
-            return (localStorage.getItem(CLOUD_DB_URL_KEY) || DEFAULT_CLOUD_DB_URL).replace(/\/+$/, '');
+            const saved = localStorage.getItem(CLOUD_DB_URL_KEY);
+            if (!saved || saved.trim() === '' || saved.trim() === 'disabled') {
+                return DEFAULT_CLOUD_DB_URL;
+            }
+            return saved.trim().replace(/\/+$/, '');
         }
 
         function getPublicAppUrl() {
@@ -799,7 +803,9 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(villa)
                 });
-                if (res.ok) updateSyncBadge(true, 'متصل لحظياً');
+                if (res.ok) {
+                    updateSyncBadge(true, 'متصل لحظياً');
+                }
             } catch (e) {
                 updateSyncBadge(false, 'حفظ محلي');
             }
@@ -831,7 +837,9 @@
             const candidateObj = {};
             Object.keys(rawRoot).forEach(k => {
                 const item = rawRoot[k];
-                if (item && typeof item === 'object' && (item.number || item.owner || item.visits || item.tickets || item.paymentStatus)) {
+                if (item && typeof item === 'object' && (
+                    item.number || item.owner || item.visits || item.tickets || item.paymentStatus || item.phone || item.location
+                )) {
                     candidateObj[k] = item;
                 }
             });
@@ -946,8 +954,14 @@
             const dbUrl = getCloudDbUrl();
             if (!dbUrl) return;
             try {
-                let res = await fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' });
-                let data = res.ok ? await res.json() : null;
+                let data = null;
+                const res = await fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' });
+                if (res.ok) {
+                    const parsed = await res.json();
+                    if (parsed && typeof parsed === 'object') {
+                        data = parsed;
+                    }
+                }
 
                 if (!data) {
                     const rootRes = await fetch(`${dbUrl}/.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -959,16 +973,20 @@
 
                 updateSyncBadge(true, 'متصل لحظياً');
                 if (data && typeof data === 'object') {
-                    window.appState.villas = mergeVillasWithCloud(data);
+                    const merged = mergeVillasWithCloud(data);
+                    window.appState.villas = merged;
                     saveLocalVillas();
                     emitAdminRealtimeAlerts(window.appState.villas);
                     renderCurrentView();
-                    if (!silent) showToast('تم تحديث البيانات من السحابة ✓');
+                    if (!silent) showToast(`تم تحديث البيانات (${window.appState.villas.length} فيلا) ✓`);
+                } else if (window.appState.villas.length > 0) {
+                    renderCurrentView();
                 } else if (!silent) {
-                    showToast('تمت المزامنة (لا توجد فيلات إضافية على السحابة)');
+                    showToast('لا توجد فيلات مسجلة على السحابة حتى الآن');
                 }
             } catch (e) {
                 updateSyncBadge(false, 'حفظ محلي');
+                renderCurrentView();
                 if (!silent) showToast('تعذر الاتصال بالسحابة حالياً، يعرض البيانات المحلية', 'warn');
             }
         }
@@ -1207,7 +1225,7 @@
         }
 
         function disconnectCloudDatabase() {
-            localStorage.removeItem(CLOUD_DB_URL_KEY);
+            localStorage.setItem(CLOUD_DB_URL_KEY, 'disabled');
             updateSyncBadge(false, 'محلي');
             closeModal('cloud-setup-modal');
             showToast('تم إيقاف المزامنة السحابية المخصصة');
@@ -1714,6 +1732,7 @@
             window.appState.isGeneralClientOnboarding = false;
             syncClientBrowserUrl(existing.id, 0);
             persistActiveViewState();
+            saveLocalVillas();
             pushVillaToCloud(existing);
             checkMonthlyClientBillingNotification(existing);
             showToast(`أهلاً بك يا ${existing.owner}! تم ربط ${existing.number} بنجاح ✓`);
