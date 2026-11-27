@@ -68,9 +68,6 @@
 
                 <!-- أزرار الجوال السريعة -->
                 <div class="flex items-center gap-1.5 sm:hidden">
-                    <button type="button" onclick="syncFromCloud(false)" title="مزامنة فورية" class="p-2 rounded-xl bg-landy-50 text-landy-700 border border-landy-200 hover:bg-landy-100 transition">
-                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
-                    </button>
                     <button type="button" onclick="requestPhoneNotificationPermission()" title="تفعيل إشعارات الهاتف" class="btn-enable-notifs p-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">
                         <i data-lucide="bell" class="w-4 h-4"></i>
                     </button>
@@ -100,10 +97,6 @@
                 <button type="button" id="btn-role-client" onclick="switchRole('client')" class="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition text-slate-600 hover:text-slate-900">
                     <i data-lucide="eye" class="w-4 h-4"></i>
                     <span>معاينة كعميل</span>
-                </button>
-                <button type="button" onclick="syncFromCloud(false)" title="مزامنة البيانات من السحابة الآن" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black bg-landy-50 text-landy-800 border border-landy-200 hover:bg-landy-100 transition shadow-2xs">
-                    <i data-lucide="refresh-cw" class="w-4 h-4 text-landy-700"></i>
-                    <span>مزامنة</span>
                 </button>
                 <button type="button" onclick="requestPhoneNotificationPermission()" title="تفعيل إشعارات الهاتف الفورية" class="btn-enable-notifs flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition shadow-2xs">
                     <i data-lucide="bell-ring" class="w-4 h-4 text-amber-600"></i>
@@ -952,6 +945,48 @@
             });
         }
 
+        function isClientTypingInForm() {
+            if (window.appState.role !== 'client') return false;
+            if (window.appState.clientSubmitting) return true;
+            const regFormExists = Boolean(document.getElementById('client-reg-villa-number'));
+            if (regFormExists) return true;
+            const active = document.activeElement;
+            if (!active) return false;
+            const clientSection = document.getElementById('client-portal-section');
+            if (!clientSection || clientSection.classList.contains('hidden')) return false;
+            const tag = (active.tagName || '').toUpperCase();
+            return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        }
+
+        function saveClientRegistrationDraft() {
+            try {
+                const draft = {
+                    number: document.getElementById('client-reg-villa-number')?.value || '',
+                    owner: document.getElementById('client-reg-owner')?.value || '',
+                    phone: document.getElementById('client-reg-phone')?.value || '',
+                    location: document.getElementById('client-reg-location')?.value || ''
+                };
+                sessionStorage.setItem(CLIENT_DRAFT_KEY, JSON.stringify(draft));
+            } catch (e) {}
+        }
+
+        function restoreClientRegistrationDraft() {
+            try {
+                const raw = sessionStorage.getItem(CLIENT_DRAFT_KEY);
+                if (!raw) return;
+                const draft = JSON.parse(raw);
+                if (!draft) return;
+                const n = document.getElementById('client-reg-villa-number');
+                const o = document.getElementById('client-reg-owner');
+                const p = document.getElementById('client-reg-phone');
+                const l = document.getElementById('client-reg-location');
+                if (n && !n.value && draft.number) n.value = draft.number;
+                if (o && !o.value && draft.owner) o.value = draft.owner;
+                if (p && !p.value && draft.phone) p.value = draft.phone;
+                if (l && !l.value && draft.location) l.value = draft.location;
+            } catch (e) {}
+        }
+
         async function syncFromCloud(silent = true) {
             const dbUrl = getCloudDbUrl();
             if (!dbUrl) return;
@@ -979,16 +1014,22 @@
                     window.appState.villas = merged;
                     saveLocalVillas();
                     emitAdminRealtimeAlerts(window.appState.villas);
-                    renderCurrentView();
+                    if (!isClientTypingInForm()) {
+                        renderCurrentView();
+                    }
                     if (!silent) showToast(`تم تحديث البيانات (${window.appState.villas.length} فيلا) ✓`);
                 } else if (window.appState.villas.length > 0) {
-                    renderCurrentView();
+                    if (!isClientTypingInForm()) {
+                        renderCurrentView();
+                    }
                 } else if (!silent) {
                     showToast('لا توجد فيلات مسجلة على السحابة حتى الآن');
                 }
             } catch (e) {
                 updateSyncBadge(false, 'حفظ محلي');
-                renderCurrentView();
+                if (!isClientTypingInForm()) {
+                    renderCurrentView();
+                }
                 if (!silent) showToast('تعذر الاتصال بالسحابة حالياً، يعرض البيانات المحلية', 'warn');
             }
         }
@@ -1124,93 +1165,62 @@
             renderCurrentView();
         }
 
-        function isClientTypingInForm() {
-            if (window.appState.role !== 'client') return false;
-            if (window.appState.clientSubmitting) return true;
-            // إذا كان العميل في شاشة تسجيل فيلا جديدة، لا تقاطع الفورم أبداً بإعادة الرسم التلقائي
-            const regFormExists = Boolean(document.getElementById('client-reg-villa-number'));
-            if (regFormExists) return true;
-            const active = document.activeElement;
-            if (!active) return false;
-            const clientSection = document.getElementById('client-portal-section');
-            if (!clientSection || clientSection.classList.contains('hidden')) return false;
-            const tag = (active.tagName || '').toUpperCase();
-            return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        let pendingDeleteVillaId = null;
+        function promptDeleteSingleVilla(villaId) {
+            const v = window.appState.villas.find(item => item.id === villaId);
+            if (!v) return;
+            pendingDeleteVillaId = villaId;
+            const txt = document.getElementById('delete-villa-confirm-text');
+            if (txt) {
+                txt.textContent = `هل أنت متأكد من حذف (${v.number} — ${v.owner}) من المنظومة ومن السحابة؟`;
+            }
+            const btn = document.getElementById('btn-confirm-delete-villa');
+            if (btn) {
+                btn.onclick = executeDeleteSingleVilla;
+            }
+            openModal('delete-villa-modal');
         }
 
-        function saveClientRegistrationDraft() {
-            try {
-                const draft = {
-                    number: document.getElementById('client-reg-villa-number')?.value || '',
-                    owner: document.getElementById('client-reg-owner')?.value || '',
-                    phone: document.getElementById('client-reg-phone')?.value || '',
-                    location: document.getElementById('client-reg-location')?.value || ''
-                };
-                sessionStorage.setItem(CLIENT_DRAFT_KEY, JSON.stringify(draft));
-            } catch (e) {}
-        }
+        async function executeDeleteSingleVilla() {
+            if (!pendingDeleteVillaId) return;
+            const id = pendingDeleteVillaId;
+            pendingDeleteVillaId = null;
+            addDeletedVillaId(id);
+            window.appState.villas = window.appState.villas.filter(v => v.id !== id);
+            if (window.appState.selectedAdminVillaId === id) {
+                window.appState.selectedAdminVillaId = window.appState.villas[0]?.id || null;
+            }
+            saveLocalVillas();
+            persistActiveViewState();
 
-        function restoreClientRegistrationDraft() {
-            try {
-                const raw = sessionStorage.getItem(CLIENT_DRAFT_KEY);
-                if (!raw) return;
-                const draft = JSON.parse(raw);
-                if (!draft) return;
-                const n = document.getElementById('client-reg-villa-number');
-                const o = document.getElementById('client-reg-owner');
-                const p = document.getElementById('client-reg-phone');
-                const l = document.getElementById('client-reg-location');
-                if (n && !n.value && draft.number) n.value = draft.number;
-                if (o && !o.value && draft.owner) o.value = draft.owner;
-                if (p && !p.value && draft.phone) p.value = draft.phone;
-                if (l && !l.value && draft.location) l.value = draft.location;
-            } catch (e) {}
-        }
-
-        async function syncFromCloud(silent = true) {
             const dbUrl = getCloudDbUrl();
-            if (!dbUrl) return;
-            try {
-                let data = null;
-                const res = await fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' });
-                if (res.ok) {
-                    const parsed = await res.json();
-                    if (parsed && typeof parsed === 'object') {
-                        data = parsed;
-                    }
-                }
+            if (dbUrl) {
+                try {
+                    await fetch(`${dbUrl}/villas/${encodeURIComponent(id)}.json`, { method: 'DELETE' });
+                } catch (e) {}
+            }
+            closeModal('delete-villa-modal');
+            showToast('تم حذف الفيلا بنجاح ✓');
+            renderAdminView();
+        }
 
-                if (!data) {
-                    const rootRes = await fetch(`${dbUrl}/.json?t=${Date.now()}`, { cache: 'no-store' });
-                    if (rootRes.ok) {
-                        const rootJson = await rootRes.json();
-                        data = extractVillasObjectFromCloudRoot(rootJson);
-                    }
-                }
-
-                updateSyncBadge(true, 'متصل لحظياً');
-                if (data && typeof data === 'object') {
-                    const merged = mergeVillasWithCloud(data);
-                    window.appState.villas = merged;
-                    saveLocalVillas();
-                    emitAdminRealtimeAlerts(window.appState.villas);
-                    if (!isClientTypingInForm()) {
-                        renderCurrentView();
-                    }
-                    if (!silent) showToast(`تم تحديث البيانات (${window.appState.villas.length} فيلا) ✓`);
-                } else if (window.appState.villas.length > 0) {
-                    if (!isClientTypingInForm()) {
-                        renderCurrentView();
-                    }
-                } else if (!silent) {
-                    showToast('لا توجد فيلات مسجلة على السحابة حتى الآن');
-                }
-            } catch (e) {
-                updateSyncBadge(false, 'حفظ محلي');
-                if (!isClientTypingInForm()) {
-                    renderCurrentView();
-                }
-                if (!silent) showToast('تعذر الاتصال بالسحابة حالياً، يعرض البيانات المحلية', 'warn');
+        function copyTextFallback(text) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).catch(() => {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    ta.remove();
+                });
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                ta.remove();
             }
         }
 
@@ -1919,6 +1929,7 @@
                             <div class="flex justify-center"><div class="landy-logo-slot" data-size="lg"></div></div>
                             <h1 class="text-xl font-black text-slate-900">بوابة عملاء Landy</h1>
                             <p class="text-xs sm:text-sm font-bold text-slate-500">سجل بيانات فيلتك لمتابعة زيارات الصيانة الدورية والصور والتقارير</p>
+                        </div>
                         <form onsubmit="submitClientSelfRegistration(event)" oninput="saveClientRegistrationDraft()" class="space-y-3.5">
                             <div>
                                 <label class="block text-xs font-extrabold text-slate-700 mb-1">رقم / اسم الفيلا *</label>
