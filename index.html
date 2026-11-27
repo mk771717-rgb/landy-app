@@ -2185,8 +2185,7 @@
 
                 <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                        <div class="text-xs font-extrabold text-slate-500">اشتراك الصيانة الشهري (${villa.monthlyFee || 1500} ج.م)</div>
-                        <div class="mt-1 flex items-center gap-2">
+                        <div class="flex items-center gap-2">
                             ${billingStatus === 'paid'
                                 ? '<span class="text-sm font-black text-emerald-700 flex items-center gap-1.5"><i data-lucide="check-circle-2" class="w-4 h-4"></i> تم سداد اشتراك الشهر بنجاح</span>'
                                 : (billingStatus === 'pending_confirm'
