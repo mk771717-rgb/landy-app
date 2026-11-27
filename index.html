@@ -1100,19 +1100,41 @@
             window.appState.villas.forEach(v => addDeletedVillaId(v.id));
             window.appState.villas = [];
             window.appState.selectedAdminVillaId = null;
+            window.appState.selectedClientVillaId = null;
+            window.appState.navHistory = [];
+            window.appState.clientSubmitting = false;
             saveLocalVillas();
+            persistActiveViewState();
+
             const dbUrl = getCloudDbUrl();
             if (dbUrl) {
                 try {
-                    await fetch(`${dbUrl}/villas.json`, { method: 'DELETE' });
+                    await fetch(`${dbUrl}/villas.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({})
+                    });
                 } catch (e) {}
             }
+
             closeModal('reset-demo-modal');
-            showToast('تم مسح جميع البيانات والبدء من الصفر ✓');
-            renderAdminView();
+            showToast('تم مسح جميع الفيلات بنجاح ✓');
+            renderCurrentView();
+        }
+
+        function isClientTypingInForm() {
+            if (window.appState.role !== 'client') return false;
+            if (window.appState.clientSubmitting) return true;
+            const active = document.activeElement;
+            if (!active) return false;
+            const clientSection = document.getElementById('client-portal-section');
+            if (!clientSection || clientSection.classList.contains('hidden')) return false;
+            const tag = (active.tagName || '').toUpperCase();
+            return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
         }
 
         let villaIdPendingDelete = null;
+
         function promptDeleteSingleVilla(villaId) {
             const v = window.appState.villas.find(item => item.id === villaId);
             if (!v) return;
@@ -1122,31 +1144,44 @@
             const btn = document.getElementById('btn-confirm-delete-villa');
             if (btn) {
                 btn.onclick = async () => {
-                    if (!villaIdPendingDelete) return;
-                    addDeletedVillaId(villaIdPendingDelete);
-                    window.appState.villas = window.appState.villas.filter(item => item.id !== villaIdPendingDelete);
-                    if (window.appState.selectedAdminVillaId === villaIdPendingDelete) {
+                    const targetId = villaIdPendingDelete;
+                    if (!targetId) return;
+                    addDeletedVillaId(targetId);
+                    window.appState.villas = window.appState.villas.filter(item => item.id !== targetId);
+                    if (window.appState.selectedAdminVillaId === targetId) {
                         window.appState.selectedAdminVillaId = window.appState.villas[0]?.id || null;
                     }
+                    if (window.appState.selectedClientVillaId === targetId) {
+                        window.appState.selectedClientVillaId = null;
+                    }
                     saveLocalVillas();
+                    persistActiveViewState();
+
                     const dbUrl = getCloudDbUrl();
                     if (dbUrl) {
                         try {
-                            await fetch(`${dbUrl}/villas/${villaIdPendingDelete}.json`, { method: 'DELETE' });
+                            await fetch(`${dbUrl}/villas/${encodeURIComponent(targetId)}.json`, {
+                                method: 'DELETE'
+                            });
                         } catch (e) {}
                     }
+
+                    villaIdPendingDelete = null;
                     closeModal('delete-villa-modal');
-                    showToast('تم حذف الفيلا بنجاح');
-                    renderAdminView();
+                    showToast('تم حذف الفيلا بنجاح ✓');
+                    renderCurrentView();
                 };
             }
             openModal('delete-villa-modal');
         }
 
         function copyTextFallback(text) {
-            if (navigator.clipboard && window.isSecureContext) {
-                navigator.clipboard.writeText(text).catch(() => {});
-            } else {
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).catch(() => {});
+                }
+            } catch (e) {}
+            try {
                 const ta = document.createElement('textarea');
                 ta.value = text;
                 ta.style.position = 'fixed';
@@ -1154,7 +1189,54 @@
                 document.body.appendChild(ta);
                 ta.select();
                 document.execCommand('copy');
-                ta.remove();
+                document.body.removeChild(ta);
+            } catch (e) {}
+        }
+
+        async function syncFromCloud(silent = true) {
+            const dbUrl = getCloudDbUrl();
+            if (!dbUrl) return;
+            try {
+                let data = null;
+                const res = await fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' });
+                if (res.ok) {
+                    const parsed = await res.json();
+                    if (parsed && typeof parsed === 'object') {
+                        data = parsed;
+                    }
+                }
+
+                if (!data) {
+                    const rootRes = await fetch(`${dbUrl}/.json?t=${Date.now()}`, { cache: 'no-store' });
+                    if (rootRes.ok) {
+                        const rootJson = await rootRes.json();
+                        data = extractVillasObjectFromCloudRoot(rootJson);
+                    }
+                }
+
+                updateSyncBadge(true, 'متصل لحظياً');
+                if (data && typeof data === 'object') {
+                    const merged = mergeVillasWithCloud(data);
+                    window.appState.villas = merged;
+                    saveLocalVillas();
+                    emitAdminRealtimeAlerts(window.appState.villas);
+                    if (!isClientTypingInForm()) {
+                        renderCurrentView();
+                    }
+                    if (!silent) showToast(`تم تحديث البيانات (${window.appState.villas.length} فيلا) ✓`);
+                } else if (window.appState.villas.length > 0) {
+                    if (!isClientTypingInForm()) {
+                        renderCurrentView();
+                    }
+                } else if (!silent) {
+                    showToast('لا توجد فيلات مسجلة على السحابة حتى الآن');
+                }
+            } catch (e) {
+                updateSyncBadge(false, 'حفظ محلي');
+                if (!isClientTypingInForm()) {
+                    renderCurrentView();
+                }
+                if (!silent) showToast('تعذر الاتصال بالسحابة حالياً، يعرض البيانات المحلية', 'warn');
             }
         }
 
@@ -1693,49 +1775,66 @@
 
         function submitClientSelfRegistration(e) {
             e.preventDefault();
-            const number = document.getElementById('client-reg-villa-number').value.trim();
-            const owner = document.getElementById('client-reg-owner').value.trim();
-            const phone = document.getElementById('client-reg-phone').value.trim();
-            const location = document.getElementById('client-reg-location').value.trim();
-            if (!number || !owner) return;
+            if (window.appState.clientSubmitting) return;
+            window.appState.clientSubmitting = true;
 
-            let existing = window.appState.villas.find(v =>
-                v.number.trim().toLowerCase() === number.toLowerCase() &&
-                (!phone || !v.phone || v.phone.replace(/\s+/g, '') === phone.replace(/\s+/g, ''))
-            );
+            try {
+                const numberInput = document.getElementById('client-reg-villa-number');
+                const ownerInput = document.getElementById('client-reg-owner');
+                const phoneInput = document.getElementById('client-reg-phone');
+                const locationInput = document.getElementById('client-reg-location');
 
-            if (!existing) {
-                const newId = 'villa-' + Date.now();
-                removeDeletedVillaId(newId);
-                existing = normalizeVilla({
-                    id: newId,
-                    number,
-                    owner,
-                    phone,
-                    location,
-                    monthlyFee: 1500,
-                    paymentStatus: 'unpaid',
-                    createdByClient: true
-                }, window.appState.villas.length);
-                window.appState.villas.push(existing);
-            } else {
-                removeDeletedVillaId(existing.id);
-                existing.owner = owner;
-                if (phone) existing.phone = phone;
-                if (location) existing.location = location;
-                existing.createdByClient = true;
+                const number = (numberInput?.value || '').trim();
+                const owner = (ownerInput?.value || '').trim();
+                const phone = (phoneInput?.value || '').trim();
+                const location = (locationInput?.value || '').trim();
+
+                if (!number || !owner) {
+                    window.appState.clientSubmitting = false;
+                    showToast('يرجى إدخال رقم الفيلا واسم المالك', 'warn');
+                    return;
+                }
+
+                let existing = window.appState.villas.find(v =>
+                    v.number.trim().toLowerCase() === number.toLowerCase() &&
+                    (!phone || !v.phone || v.phone.replace(/\s+/g, '') === phone.replace(/\s+/g, ''))
+                );
+
+                if (!existing) {
+                    const newId = 'villa-' + Date.now();
+                    removeDeletedVillaId(newId);
+                    existing = normalizeVilla({
+                        id: newId,
+                        number,
+                        owner,
+                        phone,
+                        location,
+                        monthlyFee: 1500,
+                        paymentStatus: 'unpaid',
+                        createdByClient: true
+                    }, window.appState.villas.length);
+                    window.appState.villas.push(existing);
+                } else {
+                    removeDeletedVillaId(existing.id);
+                    existing.owner = owner;
+                    if (phone) existing.phone = phone;
+                    if (location) existing.location = location;
+                    existing.createdByClient = true;
+                }
+
+                registerOwnedClientVillaId(existing.id);
+                window.appState.selectedClientVillaId = existing.id;
+                window.appState.selectedClientVisitIdx = 0;
+                window.appState.isGeneralClientOnboarding = false;
+                syncClientBrowserUrl(existing.id, 0);
+                persistActiveViewState();
+                saveLocalVillas();
+                pushVillaToCloud(existing);
+                checkMonthlyClientBillingNotification(existing);
+                showToast(`أهلاً بك يا ${existing.owner}! تم ربط ${existing.number} بنجاح ✓`);
+            } finally {
+                window.appState.clientSubmitting = false;
             }
-
-            registerOwnedClientVillaId(existing.id);
-            window.appState.selectedClientVillaId = existing.id;
-            window.appState.selectedClientVisitIdx = 0;
-            window.appState.isGeneralClientOnboarding = false;
-            syncClientBrowserUrl(existing.id, 0);
-            persistActiveViewState();
-            saveLocalVillas();
-            pushVillaToCloud(existing);
-            checkMonthlyClientBillingNotification(existing);
-            showToast(`أهلاً بك يا ${existing.owner}! تم ربط ${existing.number} بنجاح ✓`);
             renderClientPortalView();
         }
 
