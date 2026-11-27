@@ -216,7 +216,7 @@
                 <div class="pt-3 border-t border-slate-100 space-y-2">
                     <label class="block text-xs font-extrabold text-slate-700">رابط استضافة التطبيق العام (لإرساله للعملاء)</label>
                     <input type="url" dir="ltr" id="public-app-url-input" placeholder="https://landy-landscape.netlify.app" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-bold text-left focus:outline-none focus:border-landy-700">
-                    <p class="text-[11px] font-bold text-slate-500">ارفع ملف التطبيق على استضافة مجانية مثل (Netlify Drop أو Firebase Hosting أو GitHub Pages) وضع رابطه الدائم هنا ليتم إرساله للعملاء بدلاً من رابط المعاينة المؤقت.</p>
+                    <p class="text-[11px] font-bold text-slate-500">ارفع ملف التطبيق على استضافة مجانية مثل (GitHub Pages أو Netlify) وضع رابطه الدائم هنا ليتم إرساله للعملاء.</p>
                 </div>
             </form>
         </div>
@@ -549,7 +549,6 @@
 
             if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
                 const swCode = `
-                    const CACHE_NAME = 'landy-pwa-v1';
                     self.addEventListener('install', e => {
                         self.skipWaiting();
                     });
@@ -908,44 +907,6 @@
             }
         }
 
-        async function deleteVillaFromCloudImmediately(villaId) {
-            if (!villaId) return false;
-            markVillaAsDeleted(villaId);
-            saveVillasToLocalCache(window.appState.villas);
-
-            const dbUrl = getConfiguredDbUrl();
-            if (!dbUrl) return true;
-
-            isPushingToCloud = true;
-            updateSyncStatusBadge('syncing');
-            try {
-                await Promise.allSettled([
-                    fetch(`${dbUrl}/landy_state/villas/${encodeURIComponent(villaId)}.json`, { method: 'DELETE' }),
-                    fetch(`${dbUrl}/landy_state/deletedVillas/${encodeURIComponent(villaId)}.json`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(true)
-                    }),
-                    fetch(`${dbUrl}/landy_state/updatedAt.json`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(Date.now())
-                    })
-                ]);
-                lastSyncedHash = JSON.stringify({
-                    villas: window.appState.villas,
-                    deleted: loadDeletedVillaIds()
-                });
-                updateSyncStatusBadge('connected');
-                return true;
-            } catch (err) {
-                updateSyncStatusBadge('error');
-                return false;
-            } finally {
-                isPushingToCloud = false;
-            }
-        }
-
         async function syncVillaToCloud(villa) {
             if (villa && villa.id) {
                 unmarkVillaAsDeleted(villa.id);
@@ -1157,7 +1118,6 @@
 
             let totalVisitsDone = 0;
             let totalRevenuePaid = 0;
-            let totalRevenueDue = 0;
             let openTicketsCount = 0;
             let pendingPaymentsCount = 0;
 
@@ -1167,10 +1127,7 @@
                 const fee = Number(v.monthlyFee) || 1500;
                 const bStatus = v.billing?.status || 'unpaid';
                 if (bStatus === 'paid') totalRevenuePaid += fee;
-                else {
-                    totalRevenueDue += fee;
-                    if (bStatus === 'pending_confirm') pendingPaymentsCount++;
-                }
+                else if (bStatus === 'pending_confirm') pendingPaymentsCount++;
                 (v.issues || []).forEach(iss => { if (iss.status === 'open') openTicketsCount++; });
             });
 
@@ -1254,7 +1211,7 @@
                         </div>
                         <h3 class="text-lg font-black text-slate-900">قائمة الفيلات فارغة حالياً</h3>
                         <p class="text-xs sm:text-sm font-bold text-slate-500 max-w-md mx-auto">
-                            ابدأ بإضافة فيلاتك الآن، أو انسخ <strong>"رابط تسجيل العملاء العام"</strong> وأرسله لعملائك ليقوم كل عميل بإضافة فيلته بنفسه.
+                            ابدأ بإضافة فيلاتك الآن، أو انسخ <strong>"رابط تسجيل العملاء"</strong> وأرسله لعملائك ليقوم كل عميل بإضافة فيلته بنفسه.
                         </p>
                         <div class="flex flex-wrap justify-center gap-2.5 pt-2">
                             <button type="button" onclick="openAddVillaModal()" class="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-landy-700 text-white shadow-xs">+ إضافة فيلا جديدة</button>
@@ -2096,15 +2053,6 @@
             safeCreateIcons();
         }
 
-        window.prefillClientRegistrationFromVilla = function(villaId) {
-            const villa = window.appState.villas.find(v => v.id === villaId);
-            document.getElementById('client-reg-villa-id').value = villa ? villa.id : '';
-            document.getElementById('client-reg-owner').value = villa ? villa.owner : '';
-            document.getElementById('client-reg-number').value = villa ? villa.number : '';
-            document.getElementById('client-reg-phone').value = villa ? (villa.phone || '') : '';
-            document.getElementById('client-reg-location').value = villa ? (villa.location || '') : '';
-        };
-
         window.completeClientSelfRegistration = async function(e) {
             e.preventDefault();
             const existingId = document.getElementById('client-reg-villa-id').value.trim();
@@ -2471,6 +2419,7 @@
             const baseUrl = getBaseShareUrl();
             if (!baseUrl) return null;
             const url = new URL(baseUrl);
+            url.searchParams.delete('role');
             if (villaId) {
                 url.searchParams.set('villa', villaId);
                 url.searchParams.delete('mode');
@@ -2503,23 +2452,23 @@
         window.copyGeneralClientPortalLink = function() {
             const shareLink = buildClientShareURL(null);
             if (!shareLink) {
-                showToast("تنبيه: أنت الآن في وضع المعاينة المؤقت (blob). ارفع ملف التطبيق على استضافة مجانية أو ضع رابط الاستضافة في (إعداد السحابة)!", "warning");
+                showToast("تنبيه: ضع رابط استضافة التطبيق الدائم في (إعداد السحابة) أولاً!", "warning");
                 openCloudSetupModal();
                 return;
             }
             fallbackCopyText(shareLink);
-            showToast("تم نسخ رابط بوابة العملاء العام! أي عميل يفتحه يقدر يختار فيلته أو يسجل بياناته.");
+            showToast("تم نسخ رابط تسجيل العملاء! ابعته للعميل ليسجل بيانات فيلته.");
         };
 
         window.copyVillaDirectLink = function(villaId) {
             const shareLink = buildClientShareURL(villaId);
             if (!shareLink) {
-                showToast("تنبيه: أنت في وضع المعاينة المؤقت (blob). ضع رابط استضافة التطبيق الدائم في (إعداد السحابة) أولاً!", "warning");
+                showToast("تنبيه: ضع رابط استضافة التطبيق الدائم في (إعداد السحابة) أولاً!", "warning");
                 openCloudSetupModal();
                 return;
             }
             fallbackCopyText(shareLink);
-            showToast("تم نسخ الرابط السحابي للفيلا بنجاح!");
+            showToast("تم نسخ الرابط الخاص بفيلا العميل بنجاح!");
         };
 
         window.shareVillaViaWhatsApp = function(villaId) {
@@ -2589,6 +2538,13 @@
                 if (decodedDbUrl && decodedDbUrl.startsWith('http')) {
                     setConfiguredDbUrl(decodedDbUrl);
                 }
+            }
+
+            if (urlParams.get('role') === 'admin') {
+                window.appState.role = 'admin';
+                window.appState.lockedVillaCode = null;
+                window.appState.isGeneralClientOnboarding = false;
+                return;
             }
 
             let vParam = urlParams.get('villa');
