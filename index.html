@@ -34,6 +34,13 @@
             background: rgba(14, 28, 20, 0.55);
             backdrop-filter: blur(3px);
         }
+        .photo-thumb {
+            width: 100%;
+            height: 112px;
+            object-fit: cover;
+            border-radius: 0.75rem;
+            border: 1px solid #d1e7dc;
+        }
     </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -175,6 +182,13 @@
 
     <script>
         const DEFAULT_DB_URL = 'https://landy-for-landscape-default-rtdb.europe-west1.firebasedatabase.app';
+        const LANDSCAPE_OPERATIONS = [
+            'مراجعة الري',
+            'التسميد',
+            'المكافحة',
+            'قص النجيل',
+            'قص السور'
+        ];
         const STORAGE_KEYS = {
             DB_URL: 'landy_cloud_db_url_v2',
             VILLAS: 'landy_villas_cache_v2',
@@ -342,19 +356,30 @@
             const id = String(v.id || `villa-${Date.now()}-${index}`).trim();
             const totalVisits = Math.max(1, Number(v.totalVisits || v.visitsCount || 4) || 4);
             const visits = Array.isArray(v.visits) && v.visits.length > 0
-                ? v.visits.map((visit, idx) => ({
-                    id: visit.id || `visit-${idx + 1}`,
-                    title: visit.title || `الزيارة ${idx + 1}`,
-                    date: visit.date || '',
-                    status: visit.status === 'done' ? 'done' : 'scheduled',
-                    notes: visit.notes || ''
-                }))
+                ? v.visits.map((visit, idx) => {
+                    const ops = Array.isArray(visit.operations)
+                        ? visit.operations.map(op => String(op || '').trim()).filter(op => LANDSCAPE_OPERATIONS.includes(op))
+                        : [];
+                    return {
+                        id: visit.id || `visit-${idx + 1}`,
+                        title: visit.title || `الزيارة ${idx + 1}`,
+                        date: visit.date || '',
+                        status: visit.status === 'done' ? 'done' : 'scheduled',
+                        notes: visit.notes || '',
+                        operations: ops,
+                        beforePhoto: visit.beforePhoto || '',
+                        afterPhoto: visit.afterPhoto || ''
+                    };
+                })
                 : Array.from({ length: totalVisits }, (_, idx) => ({
                     id: `visit-${idx + 1}`,
                     title: `الزيارة ${idx + 1}`,
                     date: '',
                     status: idx < Number(v.completedVisits || 0) ? 'done' : 'scheduled',
-                    notes: ''
+                    notes: '',
+                    operations: [],
+                    beforePhoto: '',
+                    afterPhoto: ''
                 }));
 
             const tickets = Array.isArray(v.tickets)
@@ -840,6 +865,26 @@
             return `https://wa.me/${phone}?text=${text}`;
         }
 
+        function buildVisitReportWhatsAppUrl(villa, visit) {
+            const opsList = Array.isArray(visit?.operations) && visit.operations.length > 0
+                ? visit.operations.map(op => `• ${op}`).join('\n')
+                : '• متابعة عامة للصيانة واللاندسكيب';
+            const photoNote = [
+                visit?.beforePhoto ? 'صورة قبل التنفيذ مرفقة في التقرير' : '',
+                visit?.afterPhoto ? 'صورة بعد التنفيذ مرفقة في التقرير' : ''
+            ].filter(Boolean).join(' | ');
+
+            const message = [
+                `تقرير زيارة (${visit?.title || 'زيارة'}) — ${villa?.number || 'فيلا'} (${villa?.owner || 'عميل'})`,
+                `الحالة: ${visit?.status === 'done' ? 'منجزة ✓' : 'مجدولة'} ${visit?.date ? `(${visit.date})` : ''}`,
+                `العمليات المنفذة:\n${opsList}`,
+                visit?.notes ? `ملاحظات المهندس: ${visit.notes}` : '',
+                photoNote ? `الصور: ${photoNote}` : ''
+            ].filter(Boolean).join('\n');
+
+            return buildClientWhatsAppUrl(villa, message);
+        }
+
         function renderWhatsAppActionButton(villa, label = 'واتساب العميل', compact = false) {
             const url = buildClientWhatsAppUrl(villa);
             if (!url) {
@@ -1097,6 +1142,98 @@
             renderCurrentView();
         }
 
+        async function toggleVisitOperation(villaId, visitIndex, operationName) {
+            if (!LANDSCAPE_OPERATIONS.includes(operationName)) return;
+            const villa = (window.appState.villas || []).find(v => v.id === villaId);
+            if (!villa || !villa.visits[visitIndex]) return;
+            const visit = villa.visits[visitIndex];
+            visit.operations = Array.isArray(visit.operations) ? visit.operations : [];
+            const exists = visit.operations.includes(operationName);
+            visit.operations = exists
+                ? visit.operations.filter(item => item !== operationName)
+                : [...visit.operations, operationName];
+
+            if (visit.operations.length > 0 && visit.status !== 'done') {
+                visit.status = 'done';
+                if (!visit.date) visit.date = new Date().toLocaleDateString('ar-EG');
+            }
+            villa.updatedAt = new Date().toISOString();
+            await pushVillaToCloud(villa);
+            showToast(exists ? `تم إلغاء تحديد "${operationName}"` : `تم تحديد "${operationName}" وإظهاره للعميل ✓`);
+            renderCurrentView();
+        }
+
+        function compressImageFileToDataUrl(file, maxWidth = 900, quality = 0.72) {
+            return new Promise((resolve, reject) => {
+                if (!file || !file.type.startsWith('image/')) {
+                    reject(new Error('يرجى اختيار ملف صورة صالح'));
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const scale = Math.min(1, maxWidth / (img.width || maxWidth));
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.max(1, Math.round((img.width || maxWidth) * scale));
+                        canvas.height = Math.max(1, Math.round((img.height || maxWidth) * scale));
+                        const ctx = canvas.getContext('2d');
+                        if (!ctx) {
+                            resolve(String(reader.result || ''));
+                            return;
+                        }
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+                    img.src = String(reader.result || '');
+                };
+                reader.onerror = () => reject(new Error('تعذر تحميل الملف'));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function handleVisitPhotoUpload(event, villaId, visitIndex, slot) {
+            const file = event?.target?.files?.[0];
+            if (!file || !['beforePhoto', 'afterPhoto'].includes(slot)) return;
+            const villa = (window.appState.villas || []).find(v => v.id === villaId);
+            if (!villa || !villa.visits[visitIndex]) return;
+
+            try {
+                showToast('جاري تجهيز الصورة وحفظها للعميل...');
+                const compressedUrl = await compressImageFileToDataUrl(file);
+                villa.visits[visitIndex][slot] = compressedUrl;
+                villa.updatedAt = new Date().toISOString();
+                await pushVillaToCloud(villa);
+                showToast(slot === 'beforePhoto' ? 'تم رفع صورة (قبل) وإرسالها للعميل ✓' : 'تم رفع صورة (بعد) وإرسالها للعميل ✓');
+                renderCurrentView();
+            } catch (err) {
+                showToast(err?.message || 'تعذر رفع الصورة', 'error');
+            }
+        }
+
+        async function removeVisitPhoto(villaId, visitIndex, slot) {
+            if (!['beforePhoto', 'afterPhoto'].includes(slot)) return;
+            const villa = (window.appState.villas || []).find(v => v.id === villaId);
+            if (!villa || !villa.visits[visitIndex]) return;
+            villa.visits[visitIndex][slot] = '';
+            villa.updatedAt = new Date().toISOString();
+            await pushVillaToCloud(villa);
+            showToast('تم حذف الصورة ✓');
+            renderCurrentView();
+        }
+
+        async function saveVisitNotes(villaId, visitIndex) {
+            const villa = (window.appState.villas || []).find(v => v.id === villaId);
+            if (!villa || !villa.visits[visitIndex]) return;
+            const textarea = document.getElementById(`visit-notes-${villaId}-${visitIndex}`);
+            villa.visits[visitIndex].notes = (textarea?.value || '').trim();
+            villa.updatedAt = new Date().toISOString();
+            await pushVillaToCloud(villa);
+            showToast('تم حفظ ملاحظات الزيارة للعميل ✓');
+            renderCurrentView();
+        }
+
         async function updateVillaPaymentStatus(villaId, status) {
             const villa = (window.appState.villas || []).find(v => v.id === villaId);
             if (!villa || !['unpaid', 'pending_review', 'paid'].includes(status)) return;
@@ -1295,19 +1432,12 @@
                             <div onclick="selectAdminVilla('${v.id}')" class="p-3.5 border-b last:border-b-0 cursor-pointer transition ${isSelected ? 'bg-emerald-50/80 border-r-4 border-r-emerald-700' : 'hover:bg-slate-50'}">
                                 <div class="flex items-start justify-between gap-2">
                                     <div>
-                                        <div class="font-extrabold text-sm text-emerald-950">${v.number || 'بدون رقم'} — ${v.owner || 'عميل'}</div>
-                                        <div class="text-xs text-slate-500 mt-0.5">${v.location || ''}</div>
+                                        <div class="font-extrabold text-sm text-emerald-950">${v.number || 'فيلا'} — ${v.owner || 'عميل'}</div>
+                                        <div class="text-xs text-slate-500 mt-0.5">${v.location || ''} • ${doneCount}/${v.visits?.length || 4} زيارات</div>
                                     </div>
-                                    ${v.createdByClient ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">تسجيل عميل</span>' : ''}
-                                </div>
-                                <div class="flex items-center justify-between mt-2.5 gap-2">
-                                    <span class="text-xs font-bold text-emerald-700">الزيارات: ${doneCount}/${v.visits.length}</span>
-                                    <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
-                                        ${renderWhatsAppActionButton(v, 'واتساب', true)}
-                                        <button onclick="promptDeleteVilla('${v.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">
-                                            إخراج
-                                        </button>
-                                    </div>
+                                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${v.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                                        ${v.paymentStatus === 'paid' ? 'مسدد' : 'متابعة'}
+                                    </span>
                                 </div>
                             </div>
                         `;
@@ -1317,34 +1447,85 @@
                     <div class="card-soft p-4 sm:p-5 space-y-4">
                         <div class="flex flex-wrap items-start justify-between gap-3 border-b pb-3.5">
                             <div>
-                                <div class="text-xs font-bold text-emerald-700">${selectedVilla.location || 'موقع غير محدد'}</div>
-                                <h2 class="text-xl font-extrabold text-emerald-950">${selectedVilla.number || 'فيلا'} — ${selectedVilla.owner || 'عميل'}</h2>
-                                <div class="text-xs text-slate-500 mt-1">الهاتف: <span dir="ltr">${selectedVilla.phone || 'غير مسجل'}</span></div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <h2 class="text-lg font-extrabold text-emerald-950">${selectedVilla.number || 'فيلا'} — ${selectedVilla.owner || 'عميل'}</h2>
+                                    ${selectedVilla.createdByClient ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">تسجيل ذاتي من العميل</span>` : ''}
+                                </div>
+                                <div class="text-xs text-slate-500 mt-1">${selectedVilla.location || ''} ${selectedVilla.phone ? `• ${selectedVilla.phone}` : ''}</div>
                             </div>
                             <div class="flex items-center gap-2 flex-wrap">
-                                ${renderWhatsAppActionButton(selectedVilla, 'واتساب العميل')}
-                                <button onclick="promptDeleteVilla('${selectedVilla.id}')" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs sm:text-sm font-bold">
+                                ${renderWhatsAppActionButton(selectedVilla, 'واتساب العميل', true)}
+                                <button onclick="promptDeleteVilla('${selectedVilla.id}')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">
                                     إخراج وحذف الفيلا
                                 </button>
                             </div>
                         </div>
 
                         <div>
-                            <h3 class="font-extrabold text-sm text-emerald-950 mb-2.5">جدول الزيارات الشهرية</h3>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <h3 class="font-extrabold text-sm text-emerald-950 mb-2.5">جدول الزيارات الشهرية وعمليات اللاندسكيب</h3>
+                            <div class="space-y-3">
                                 ${(selectedVilla.visits || []).map((visit, idx) => {
                                     const isDone = visit.status === 'done';
+                                    const selectedOps = Array.isArray(visit.operations) ? visit.operations : [];
+                                    const reportWaUrl = buildVisitReportWhatsAppUrl(selectedVilla, visit);
                                     return `
-                                        <div class="p-3 rounded-xl border ${isDone ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'} flex items-center justify-between gap-2">
-                                            <div>
-                                                <div class="font-bold text-sm text-slate-900">${visit.title}</div>
-                                                <div class="text-xs ${isDone ? 'text-emerald-700 font-bold' : 'text-slate-500'}">
-                                                    ${isDone ? `منجزة ${visit.date ? `(${visit.date})` : ''}` : 'مجدولة'}
+                                        <div class="p-3.5 rounded-2xl border ${isDone ? 'bg-emerald-50/60 border-emerald-200' : 'bg-slate-50 border-slate-200'} space-y-3">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <div>
+                                                    <div class="font-extrabold text-sm text-slate-900">${visit.title}</div>
+                                                    <div class="text-xs ${isDone ? 'text-emerald-700 font-bold' : 'text-slate-500'}">
+                                                        ${isDone ? `منجزة ${visit.date ? `(${visit.date})` : ''}` : 'مجدولة'} • ${selectedOps.length} بنود محددة
+                                                    </div>
+                                                </div>
+                                                <div class="flex items-center gap-2 flex-wrap">
+                                                    ${reportWaUrl ? `<a href="${reportWaUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#1fb858] text-white text-xs font-bold inline-flex items-center gap-1"><span>💬</span><span>إرسال التقرير واتساب</span></a>` : ''}
+                                                    <button onclick="toggleVillaVisitStatus('${selectedVilla.id}', ${idx})" class="px-3 py-1.5 rounded-xl text-xs font-bold ${isDone ? 'bg-white text-slate-700 border border-slate-300' : 'bg-emerald-700 text-white hover:bg-emerald-800'}">
+                                                        ${isDone ? 'إلغاء الإنجاز' : 'تأكيد الزيارة'}
+                                                    </button>
                                                 </div>
                                             </div>
-                                            <button onclick="toggleVillaVisitStatus('${selectedVilla.id}', ${idx})" class="px-3 py-1.5 rounded-xl text-xs font-bold ${isDone ? 'bg-white text-slate-700 border border-slate-300' : 'bg-emerald-700 text-white hover:bg-emerald-800'}">
-                                                ${isDone ? 'إلغاء الإنجاز' : 'تأكيد الزيارة'}
-                                            </button>
+
+                                            <div>
+                                                <div class="text-xs font-bold text-slate-700 mb-1.5">اختر العمليات المنفذة لتظهر للعميل:</div>
+                                                <div class="flex flex-wrap gap-1.5">
+                                                    ${LANDSCAPE_OPERATIONS.map(opName => {
+                                                        const checked = selectedOps.includes(opName);
+                                                        return `
+                                                            <button type="button" onclick="toggleVisitOperation('${selectedVilla.id}', ${idx}, '${opName}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${checked ? 'bg-emerald-800 text-white border-emerald-800' : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-50'}">
+                                                                <span>${checked ? '✓' : '+'}</span>
+                                                                <span>${opName}</span>
+                                                            </button>
+                                                        `;
+                                                    }).join('')}
+                                                </div>
+                                            </div>
+
+                                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div class="bg-white p-2.5 rounded-xl border border-slate-200 space-y-2">
+                                                    <div class="flex items-center justify-between">
+                                                        <span class="text-xs font-extrabold text-slate-800">صورة قبل التنفيذ</span>
+                                                        ${visit.beforePhoto ? `<button type="button" onclick="removeVisitPhoto('${selectedVilla.id}', ${idx}, 'beforePhoto')" class="text-[11px] font-bold text-rose-600 hover:underline">حذف</button>` : ''}
+                                                    </div>
+                                                    ${visit.beforePhoto ? `<img src="${visit.beforePhoto}" alt="قبل التنفيذ" class="photo-thumb">` : `<div class="h-24 rounded-xl bg-slate-100 flex items-center justify-center text-xs text-slate-400">لم تُرفع صورة بعد</div>`}
+                                                    <input type="file" accept="image/*" onchange="handleVisitPhotoUpload(event, '${selectedVilla.id}', ${idx}, 'beforePhoto')" class="block w-full text-[11px] text-slate-600 file:mr-0 file:ml-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-800 hover:file:bg-emerald-100">
+                                                </div>
+
+                                                <div class="bg-white p-2.5 rounded-xl border border-slate-200 space-y-2">
+                                                    <div class="flex items-center justify-between">
+                                                        <span class="text-xs font-extrabold text-slate-800">صورة بعد التنفيذ</span>
+                                                        ${visit.afterPhoto ? `<button type="button" onclick="removeVisitPhoto('${selectedVilla.id}', ${idx}, 'afterPhoto')" class="text-[11px] font-bold text-rose-600 hover:underline">حذف</button>` : ''}
+                                                    </div>
+                                                    ${visit.afterPhoto ? `<img src="${visit.afterPhoto}" alt="بعد التنفيذ" class="photo-thumb">` : `<div class="h-24 rounded-xl bg-slate-100 flex items-center justify-center text-xs text-slate-400">لم تُرفع صورة بعد</div>`}
+                                                    <input type="file" accept="image/*" onchange="handleVisitPhotoUpload(event, '${selectedVilla.id}', ${idx}, 'afterPhoto')" class="block w-full text-[11px] text-slate-600 file:mr-0 file:ml-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-800 hover:file:bg-emerald-100">
+                                                </div>
+                                            </div>
+
+                                            <div class="flex gap-2">
+                                                <input id="visit-notes-${selectedVilla.id}-${idx}" type="text" value="${(visit.notes || '').replace(/"/g, '&quot;')}" placeholder="ملاحظة إضافية للعميل عن هذه الزيارة..." class="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm">
+                                                <button type="button" onclick="saveVisitNotes('${selectedVilla.id}', ${idx})" class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold">
+                                                    حفظ الملاحظة
+                                                </button>
+                                            </div>
                                         </div>
                                     `;
                                 }).join('')}
@@ -1526,16 +1707,49 @@
                     </div>
 
                     <div class="card-soft p-4 space-y-2.5">
-                        <h2 class="font-extrabold text-sm text-emerald-950">جدول الزيارات</h2>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            ${(activeVilla.visits || []).map(v => `
-                                <div class="p-3 rounded-xl border ${v.status === 'done' ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'} flex items-center justify-between">
-                                    <span class="font-bold text-xs sm:text-sm text-slate-900">${v.title}</span>
-                                    <span class="text-xs font-bold ${v.status === 'done' ? 'text-emerald-700' : 'text-slate-500'}">
-                                        ${v.status === 'done' ? `منجزة ${v.date ? `(${v.date})` : ''}` : 'مجدولة'}
-                                    </span>
-                                </div>
-                            `).join('')}
+                        <h2 class="font-extrabold text-sm text-emerald-950">جدول الزيارات وتفاصيل العمليات المنفذة</h2>
+                        <div class="space-y-3">
+                            ${(activeVilla.visits || []).map(v => {
+                                const ops = Array.isArray(v.operations) ? v.operations : [];
+                                return `
+                                    <div class="p-3.5 rounded-2xl border ${v.status === 'done' ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-200'} space-y-3">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="font-extrabold text-xs sm:text-sm text-slate-900">${v.title}</span>
+                                            <span class="text-xs font-bold ${v.status === 'done' ? 'text-emerald-700' : 'text-slate-500'}">
+                                                ${v.status === 'done' ? `منجزة ${v.date ? `(${v.date})` : ''}` : 'مجدولة'}
+                                            </span>
+                                        </div>
+
+                                        <div>
+                                            <div class="text-[11px] font-bold text-slate-600 mb-1.5">العمليات المنفذة في الزيارة:</div>
+                                            ${ops.length > 0 ? `
+                                                <div class="flex flex-wrap gap-1.5">
+                                                    ${ops.map(op => `<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-800 text-white">✓ ${op}</span>`).join('')}
+                                                </div>
+                                            ` : `<div class="text-xs text-slate-500">لم يتم تحديد بنود منفذة لهذه الزيارة بعد.</div>`}
+                                        </div>
+
+                                        ${v.notes ? `<div class="text-xs font-bold text-emerald-900 bg-white/80 px-3 py-2 rounded-xl border border-emerald-100">ملاحظة المهندس: ${v.notes}</div>` : ''}
+
+                                        ${(v.beforePhoto || v.afterPhoto) ? `
+                                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                                ${v.beforePhoto ? `
+                                                    <div class="bg-white p-2 rounded-xl border border-slate-200 space-y-1.5">
+                                                        <div class="text-[11px] font-extrabold text-slate-700">قبل التنفيذ</div>
+                                                        <img src="${v.beforePhoto}" alt="قبل التنفيذ" class="photo-thumb">
+                                                    </div>
+                                                ` : ''}
+                                                ${v.afterPhoto ? `
+                                                    <div class="bg-white p-2 rounded-xl border border-slate-200 space-y-1.5">
+                                                        <div class="text-[11px] font-extrabold text-emerald-800">بعد التنفيذ</div>
+                                                        <img src="${v.afterPhoto}" alt="بعد التنفيذ" class="photo-thumb">
+                                                    </div>
+                                                ` : ''}
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                `;
+                            }).join('')}
                         </div>
                     </div>
                 </div>
