@@ -800,6 +800,11 @@
                 });
                 if (res.ok) {
                     updateSyncBadge(true, 'متصل لحظياً');
+                } else {
+                    updateSyncBadge(false, `خطأ حفظ (${res.status})`);
+                    if (window.appState.role === 'client') {
+                        showToast(`تعذر حفظ البيانات في السحابة (${res.status})`, 'warn');
+                    }
                 }
             } catch (e) {
                 updateSyncBadge(false, 'حفظ محلي');
