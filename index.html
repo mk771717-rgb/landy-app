@@ -1274,19 +1274,26 @@
             const box = document.getElementById('cloud-test-result-box');
             if (!dbVal || !box) return;
             box.className = 'p-3 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700';
-            box.textContent = 'جاري اختبار الاتصال بالسحابة...';
+            box.textContent = 'جاري اختبار القراءة والكتابة على السحابة...';
             box.classList.remove('hidden');
             try {
-                const res = await fetch(`${dbVal}/villas.json`);
-                if (res.ok) {
-                    box.className = 'p-3 rounded-xl text-xs font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200';
-                    box.textContent = 'الاتصال ناجح ومستقر 100% ✓';
-                } else {
-                    throw new Error('HTTP ' + res.status);
+                const writeRes = await fetch(`${dbVal}/landy_connection_test.json`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ok: true, at: new Date().toISOString() })
+                });
+                if (!writeRes.ok) {
+                    throw new Error('Write rejected: HTTP ' + writeRes.status);
                 }
+                const readRes = await fetch(`${dbVal}/villas.json`);
+                if (!readRes.ok) {
+                    throw new Error('Read rejected: HTTP ' + readRes.status);
+                }
+                box.className = 'p-3 rounded-xl text-xs font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-200';
+                box.textContent = 'اختبار القراءة والكتابة ناجح 100% ✓ قاعدة البيانات تستقبل وترسل البيانات.';
             } catch (e) {
                 box.className = 'p-3 rounded-xl text-xs font-extrabold bg-rose-50 text-rose-700 border border-rose-200';
-                box.textContent = 'تعذر الاتصال؛ تأكد من رابط Firebase وصلاحيات القراءة والكتابة.';
+                box.textContent = `فشل الاختبار (${e.message || 'خطأ اتصال'}). افتح Realtime Database -> Rules واجعل القراءة والكتابة true.`;
             }
         }
 
