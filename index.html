@@ -402,6 +402,7 @@
     <script>
         const CACHE_VILLAS_KEY = 'landy_cache_villas_lite_v3';
         const CACHE_DELETED_VILLAS_KEY = 'landy_deleted_villa_ids_v1';
+        const CLIENT_EVICTED_MSG_KEY = 'landy_client_evicted_notice_v1';
         const CACHE_LOGO_KEY = 'landy_cache_brand_logo_v3';
         const CLIENT_SESSION_KEY = 'landy_registered_client_v1';
         const CLIENT_OWNED_VILLAS_KEY = 'landy_client_owned_villas_v1';
@@ -421,6 +422,7 @@
             selectedClientVisitIdx: 0,
             lockedVillaCode: null,
             isGeneralClientOnboarding: false,
+            clientEvictedMessage: '',
             clientSubmitting: false,
             villas: [],
             navHistory: []
@@ -647,13 +649,37 @@
         function removeDeletedVillaId(id) {
             const list = getDeletedVillaIds().filter(x => x !== id);
             localStorage.setItem(CACHE_DELETED_VILLAS_KEY, JSON.stringify(list));
+            const dbUrl = getCloudDbUrl();
+            if (dbUrl && id) {
+                fetch(`${dbUrl}/deleted_villas/${encodeURIComponent(id)}.json`, { method: 'DELETE' }).catch(() => {});
+            }
         }
 
-        function getOwnedClientVillaIds() {
+        async function markVillaEvictedOnCloud(villaId, villaLabel = '') {
+            addDeletedVillaId(villaId);
+            const dbUrl = getCloudDbUrl();
+            if (!dbUrl || !villaId) return;
             try {
-                const raw = localStorage.getItem(CLIENT_OWNED_VILLAS_KEY);
-                const arr = raw ? JSON.parse(raw) : [];
-                return Array.isArray(arr) ? arr : [];
+                await fetch(`${dbUrl}/deleted_villas/${encodeURIComponent(villaId)}.json`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        deletedAt: new Date().toISOString(),
+                        label: villaLabel
+                    })
+                });
+            } catch (e) {}
+        }
+
+        async function fetchCloudDeletedIds() {
+            const dbUrl = getCloudDbUrl();
+            if (!dbUrl) return [];
+            try {
+                const res = await fetch(`${dbUrl}/deleted_villas.json?t=${Date.now()}`, { cache: 'no-store' });
+                if (!res.ok) return [];
+                const data = await res.json();
+                if (!data || typeof data !== 'object') return [];
+                return Object.keys(data);
             } catch (e) {
                 return [];
             }
@@ -667,6 +693,22 @@
                 localStorage.setItem(CLIENT_OWNED_VILLAS_KEY, JSON.stringify(list));
             }
             localStorage.setItem(CLIENT_SESSION_KEY, villaId);
+        }
+
+        function getOwnedClientVillaIds() {
+            try {
+                const raw = localStorage.getItem(CLIENT_OWNED_VILLAS_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                const ids = Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+                const sessionVilla = localStorage.getItem(CLIENT_SESSION_KEY);
+                if (sessionVilla && !ids.includes(sessionVilla)) {
+                    ids.unshift(sessionVilla);
+                }
+                return ids;
+            } catch (e) {
+                const fallback = localStorage.getItem(CLIENT_SESSION_KEY);
+                return fallback ? [fallback] : [];
+            }
         }
 
         function showToast(msg, type = 'success') {
@@ -798,8 +840,31 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(villa)
                 });
+
+                const coreMap = {};
+                (window.appState.villas || []).forEach(v => {
+                    if (v && v.id) coreMap[v.id] = v;
+                });
+                coreMap[villa.id] = villa;
+
+                await Promise.allSettled([
+                    fetch(`${dbUrl}/landy_core_state.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ villas: coreMap, updatedAt: new Date().toISOString() })
+                    }),
+                    fetch(`${dbUrl}/landy_state/villas/${encodeURIComponent(villa.id)}.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(villa)
+                    })
+                ]);
+
                 if (res.ok) {
                     updateSyncBadge(true, 'متصل لحظياً');
+                    if (window.appState.role === 'client') {
+                        showToast('تم حفظ بياناتك في السحابة وإرسالها للمهندس ✓');
+                    }
                 } else {
                     updateSyncBadge(false, `خطأ حفظ (${res.status})`);
                     if (window.appState.role === 'client') {
@@ -831,23 +896,49 @@
 
         function extractVillasObjectFromCloudRoot(rawRoot) {
             if (!rawRoot || typeof rawRoot !== 'object') return null;
+            const collected = {};
+
             if (rawRoot.villas && typeof rawRoot.villas === 'object') {
-                return rawRoot.villas;
+                Object.keys(rawRoot.villas).forEach(k => {
+                    if (rawRoot.villas[k] && typeof rawRoot.villas[k] === 'object') {
+                        collected[rawRoot.villas[k].id || k] = rawRoot.villas[k];
+                    }
+                });
             }
-            const candidateObj = {};
+
+            if (rawRoot.landy_core_state && rawRoot.landy_core_state.villas && typeof rawRoot.landy_core_state.villas === 'object') {
+                Object.keys(rawRoot.landy_core_state.villas).forEach(k => {
+                    const item = rawRoot.landy_core_state.villas[k];
+                    if (item && typeof item === 'object') {
+                        collected[item.id || k] = item;
+                    }
+                });
+            }
+
+            if (rawRoot.landy_state && rawRoot.landy_state.villas && typeof rawRoot.landy_state.villas === 'object') {
+                Object.keys(rawRoot.landy_state.villas).forEach(k => {
+                    const item = rawRoot.landy_state.villas[k];
+                    if (item && typeof item === 'object') {
+                        collected[item.id || k] = item;
+                    }
+                });
+            }
+
             Object.keys(rawRoot).forEach(k => {
+                if (k === 'deleted_villas' || k === 'landy_connection_test' || k === 'landy_core_state' || k === 'landy_ping' || k === 'landy_state' || k === 'villas') return;
                 const item = rawRoot[k];
                 if (item && typeof item === 'object' && (
                     item.number || item.owner || item.visits || item.tickets || item.paymentStatus || item.phone || item.location
                 )) {
-                    candidateObj[k] = item;
+                    collected[item.id || k] = item;
                 }
             });
-            return Object.keys(candidateObj).length > 0 ? candidateObj : null;
+
+            return Object.keys(collected).length > 0 ? collected : null;
         }
 
-        function mergeVillasWithCloud(cloudData) {
-            const deleted = new Set(getDeletedVillaIds());
+        function mergeVillasWithCloud(cloudData, cloudDeletedIds = []) {
+            const deleted = new Set([...getDeletedVillaIds(), ...cloudDeletedIds]);
             const mergedMap = new Map();
 
             (window.appState.villas || []).forEach((v, i) => {
@@ -919,6 +1010,58 @@
             }
 
             return Array.from(mergedMap.values());
+        }
+
+        function handleClientEvictionIfRemoved(cloudData, cloudDeletedIds = []) {
+            if (window.appState.role !== 'client') return false;
+            const activeId = window.appState.selectedClientVillaId || localStorage.getItem(CLIENT_SESSION_KEY);
+            if (!activeId) return false;
+
+            const deletedSet = new Set([...getDeletedVillaIds(), ...cloudDeletedIds]);
+            const cloudVillaMap = new Map();
+            if (cloudData && typeof cloudData === 'object') {
+                const entries = Array.isArray(cloudData)
+                    ? cloudData.map((val, idx) => [val && val.id ? val.id : ('villa-' + idx), val])
+                    : Object.keys(cloudData).map(k => [k, cloudData[k]]);
+                entries.forEach(([k, val]) => {
+                    if (val && typeof val === 'object') {
+                        cloudVillaMap.set(val.id || k, val);
+                    }
+                });
+            }
+
+            const existsInCloud = cloudVillaMap.has(activeId);
+            const wasDeleted = deletedSet.has(activeId) || (!existsInCloud && Object.keys(cloudVillaMap).length > 0) || (!existsInCloud && cloudDeletedIds.includes(activeId));
+
+            if (wasDeleted) {
+                const currentVillaObj = window.appState.villas.find(v => v.id === activeId);
+                const labelText = currentVillaObj ? `${currentVillaObj.number} (${currentVillaObj.owner})` : 'فيلتك';
+                addDeletedVillaId(activeId);
+                window.appState.villas = window.appState.villas.filter(v => v.id !== activeId);
+                saveLocalVillas();
+
+                const remainingOwned = getOwnedClientVillaIds().filter(id => id !== activeId && !deletedSet.has(id) && cloudVillaMap.has(id));
+                localStorage.setItem(CLIENT_OWNED_VILLAS_KEY, JSON.stringify(remainingOwned));
+
+                if (remainingOwned.length > 0) {
+                    window.appState.selectedClientVillaId = remainingOwned[0];
+                    localStorage.setItem(CLIENT_SESSION_KEY, remainingOwned[0]);
+                } else {
+                    localStorage.removeItem(CLIENT_SESSION_KEY);
+                    window.appState.selectedClientVillaId = null;
+                    window.appState.lockedVillaCode = null;
+                    window.appState.clientEvictedMessage = `تم إخراج ${labelText} من قائمة الصيانة بواسطة الإدارة.`;
+                    try { sessionStorage.setItem(CLIENT_EVICTED_MSG_KEY, window.appState.clientEvictedMessage); } catch (e) {}
+                }
+                persistActiveViewState();
+                sendPhoneNotification(
+                    'تنبيه من إدارة Landy',
+                    `تم إخراج ${labelText} من قائمة الصيانة.`,
+                    `evicted-${activeId}`
+                );
+                return true;
+            }
+            return false;
         }
 
         function emitAdminRealtimeAlerts(villas) {
@@ -997,34 +1140,52 @@
             if (!dbUrl) return;
             try {
                 let data = null;
-                const res = await fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' });
+                const [res, rootRes, cloudDeletedIds] = await Promise.all([
+                    fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' }),
+                    fetch(`${dbUrl}/.json?t=${Date.now()}`, { cache: 'no-store' }),
+                    fetchCloudDeletedIds()
+                ]);
+
+                const combinedMap = {};
                 if (res.ok) {
                     const parsed = await res.json();
                     if (parsed && typeof parsed === 'object') {
-                        data = parsed;
+                        Object.keys(parsed).forEach(k => {
+                            if (parsed[k] && typeof parsed[k] === 'object') {
+                                combinedMap[parsed[k].id || k] = parsed[k];
+                            }
+                        });
                     }
                 }
 
-                if (!data) {
-                    const rootRes = await fetch(`${dbUrl}/.json?t=${Date.now()}`, { cache: 'no-store' });
-                    if (rootRes.ok) {
-                        const rootJson = await rootRes.json();
-                        data = extractVillasObjectFromCloudRoot(rootJson);
+                if (rootRes.ok) {
+                    const rootJson = await rootRes.json();
+                    const fromRoot = extractVillasObjectFromCloudRoot(rootJson);
+                    if (fromRoot && typeof fromRoot === 'object') {
+                        Object.keys(fromRoot).forEach(k => {
+                            combinedMap[fromRoot[k].id || k] = fromRoot[k];
+                        });
                     }
+                }
+
+                if (Object.keys(combinedMap).length > 0) {
+                    data = combinedMap;
                 }
 
                 updateSyncBadge(true, 'متصل لحظياً');
+                const evictedNow = handleClientEvictionIfRemoved(data, cloudDeletedIds);
+
                 if (data && typeof data === 'object') {
-                    const merged = mergeVillasWithCloud(data);
+                    const merged = mergeVillasWithCloud(data, cloudDeletedIds);
                     window.appState.villas = merged;
                     saveLocalVillas();
                     emitAdminRealtimeAlerts(window.appState.villas);
-                    if (!isClientTypingInForm()) {
+                    if (!isClientTypingInForm() || evictedNow) {
                         renderCurrentView();
                     }
                     if (!silent) showToast(`تم تحديث البيانات (${window.appState.villas.length} فيلا) ✓`);
-                } else if (window.appState.villas.length > 0) {
-                    if (!isClientTypingInForm()) {
+                } else if (evictedNow || window.appState.villas.length > 0) {
+                    if (!isClientTypingInForm() || evictedNow) {
                         renderCurrentView();
                     }
                 } else if (!silent) {
@@ -1145,7 +1306,10 @@
         }
 
         async function confirmClearAllVillas() {
-            window.appState.villas.forEach(v => addDeletedVillaId(v.id));
+            const allIds = window.appState.villas.map(v => v.id);
+            for (const id of allIds) {
+                await markVillaEvictedOnCloud(id, 'جميع الفيلات');
+            }
             window.appState.villas = [];
             window.appState.selectedAdminVillaId = null;
             window.appState.selectedClientVillaId = null;
@@ -1166,7 +1330,7 @@
             }
 
             closeModal('reset-demo-modal');
-            showToast('تم مسح جميع الفيلات بنجاح ✓');
+            showToast('تم مسح جميع الفيلات وإخراج العملاء بنجاح ✓');
             renderCurrentView();
         }
 
@@ -1189,8 +1353,11 @@
         async function executeDeleteSingleVilla() {
             if (!pendingDeleteVillaId) return;
             const id = pendingDeleteVillaId;
+            const deletedVillaObj = window.appState.villas.find(v => v.id === id);
+            const deletedLabel = deletedVillaObj ? `${deletedVillaObj.number} (${deletedVillaObj.owner})` : id;
             pendingDeleteVillaId = null;
-            addDeletedVillaId(id);
+
+            await markVillaEvictedOnCloud(id, deletedLabel);
             window.appState.villas = window.appState.villas.filter(v => v.id !== id);
             if (window.appState.selectedAdminVillaId === id) {
                 window.appState.selectedAdminVillaId = window.appState.villas[0]?.id || null;
@@ -1202,10 +1369,17 @@
             if (dbUrl) {
                 try {
                     await fetch(`${dbUrl}/villas/${encodeURIComponent(id)}.json`, { method: 'DELETE' });
+                    const remainingPayload = {};
+                    window.appState.villas.forEach(v => { remainingPayload[v.id] = v; });
+                    await fetch(`${dbUrl}/villas.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(remainingPayload)
+                    });
                 } catch (e) {}
             }
             closeModal('delete-villa-modal');
-            showToast('تم حذف الفيلا بنجاح ✓');
+            showToast(`تم إخراج وحذف ${deletedLabel} بنجاح ✓`);
             renderAdminView();
         }
 
@@ -1251,7 +1425,6 @@
             if (digits.startsWith('00')) {
                 digits = digits.slice(2);
             }
-            // تحويل الرقم المصري المحلي (11 رقم يبدأ بـ 01) إلى كود مصر 20
             if (digits.length === 11 && digits.startsWith('01')) {
                 digits = '20' + digits.slice(1);
             } else if (digits.length === 10 && digits.startsWith('1')) {
@@ -1265,20 +1438,27 @@
 
         function renderWhatsAppActionButton(rawPhone, villaLabel = '', compact = false) {
             const waUrl = buildClientWhatsAppUrl(rawPhone, villaLabel);
-            if (!waUrl) return '';
-            if (compact) {
+            if (waUrl) {
+                if (compact) {
+                    return `
+                        <a href="${waUrl}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="مراسلة العميل على واتساب (${rawPhone})" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition">
+                            <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
+                            <span>واتساب</span>
+                        </a>
+                    `;
+                }
                 return `
-                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="مراسلة العميل على واتساب" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition">
+                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" title="فتح محادثة واتساب مع العميل (${rawPhone})" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition">
                         <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
-                        <span>واتساب</span>
+                        <span>واتساب العميل</span>
                     </a>
                 `;
             }
             return `
-                <a href="${waUrl}" target="_blank" rel="noopener noreferrer" title="فتح محادثة واتساب مع العميل" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition">
+                <button type="button" onclick="event.stopPropagation(); showToast('لم يتم تسجيل رقم هاتف لهذا العميل بعد', 'warn');" title="لا يوجد رقم هاتف مسجل" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed">
                     <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
-                    <span>واتساب العميل</span>
-                </a>
+                    <span>واتساب</span>
+                </button>
             `;
         }
 
@@ -1587,6 +1767,7 @@
             } else if (window.appState.adminTab === 'tickets') {
                 renderAdminTicketsTab();
             }
+            renderBrandLogos();
             refreshIcons();
         }
 
@@ -1623,11 +1804,15 @@
                                     <div class="font-black text-sm text-slate-900">${v.number} — ${v.owner}</div>
                                     <div class="flex items-center gap-1.5">
                                         ${payBadge}
-                                        ${openT > 0 ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white">${openT} بلاغ</span>` : ''}
                                         <span class="text-[11px] font-black px-2 py-0.5 rounded-full ${done === 4 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">${done}/4</span>
+                                        ${openT > 0 ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">${openT} بلاغ</span>` : ''}
                                     </div>
                                 </div>
-                                <div class="text-xs font-bold text-slate-500 mt-1">${v.location || 'بدون موقع'}</div>
+                                <div class="text-xs font-bold text-slate-500 mt-1">${v.location || 'بدون موقع'}${v.phone ? ' • ' + v.phone : ''}</div>
+                                <div class="mt-2 flex items-center justify-between gap-2">
+                                    <span class="text-[11px] font-bold text-slate-400">${v.createdByClient ? 'تسجيل عميل' : 'إضافة مهندس'}</span>
+                                    ${renderWhatsAppActionButton(v.phone, `${v.number} (${v.owner})`, true)}
+                                </div>
                             </div>
                         `;
                     }).join('');
@@ -1981,8 +2166,26 @@
                 : window.appState.villas.find(v => v.id === window.appState.selectedClientVillaId);
 
             if (!activeVilla) {
+                let evictedNotice = window.appState.clientEvictedMessage || '';
+                if (!evictedNotice) {
+                    try { evictedNotice = sessionStorage.getItem(CLIENT_EVICTED_MSG_KEY) || ''; } catch (e) {}
+                }
+                if (evictedNotice) {
+                    window.appState.clientEvictedMessage = evictedNotice;
+                }
+
                 container.innerHTML = `
                     <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs max-w-lg mx-auto space-y-5">
+                        ${evictedNotice ? `
+                            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 space-y-1.5">
+                                <div class="text-sm font-black flex items-center gap-2">
+                                    <i data-lucide="user-minus" class="w-4 h-4 text-rose-700"></i>
+                                    <span>إشعار خروج من الصيانة</span>
+                                </div>
+                                <p class="text-xs font-bold leading-relaxed">${evictedNotice}</p>
+                                <button type="button" onclick="window.appState.clientEvictedMessage = ''; try { sessionStorage.removeItem(CLIENT_EVICTED_MSG_KEY); } catch (e) {} renderClientPortalView();" class="text-[11px] font-black underline text-rose-700">إخفاء الإشعار</button>
+                            </div>
+                        ` : ''}
                         <div class="text-center space-y-2">
                             <div class="flex justify-center"><div class="landy-logo-slot" data-size="lg"></div></div>
                             <h1 class="text-xl font-black text-slate-900">بوابة عملاء Landy</h1>
