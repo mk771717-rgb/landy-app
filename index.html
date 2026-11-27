@@ -49,7 +49,13 @@
                     <span>رجوع</span>
                 </button>
                 <div class="flex items-center gap-2">
-                    <div class="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-extrabold text-lg shadow-sm">L</div>
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-700 via-emerald-800 to-emerald-950 text-white flex items-center justify-center shadow-sm border border-emerald-600/30 shrink-0" aria-label="Landy Logo">
+                        <svg viewBox="0 0 36 36" class="w-6 h-6" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M9 26V10H13.5V22H21.5V26H9Z" fill="#FFFFFF"/>
+                            <path d="M22.5 19.5C22.5 14.5 26.8 10.5 30 10C29.5 14.8 26.5 18.8 22.5 19.5Z" fill="#86EFAC"/>
+                            <path d="M22.5 19.5C25.2 17.5 28.2 17.2 30.5 18.2C28.5 20.8 25.5 21.5 22.5 19.5Z" fill="#4ADE80"/>
+                        </svg>
+                    </div>
                     <div>
                         <div class="font-extrabold text-emerald-950 text-sm sm:text-base leading-tight">Landy for Landscape</div>
                         <div class="text-[11px] text-emerald-700">متابعة الصيانة الدورية واللاندسكيب</div>
@@ -65,7 +71,7 @@
                 <button onclick="syncFromCloud(false)" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold border border-emerald-200">
                     تحديث الآن
                 </button>
-                <button onclick="openCloudModal()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">
+                <button id="cloud-settings-btn" onclick="openCloudModal()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold">
                     إعداد السحابة
                 </button>
                 <button id="switch-role-btn" onclick="toggleRoleMode()" class="px-3 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold">
@@ -172,9 +178,6 @@
     </div>
 
     <script>
-        /**
-         * مفاتيح التخزين المحلي والثوابت الأساسية للنظام
-         */
         const DEFAULT_DB_URL = 'https://landy-for-landscape-default-rtdb.europe-west1.firebasedatabase.app';
         const STORAGE_KEYS = {
             DB_URL: 'landy_cloud_db_url_v2',
@@ -186,11 +189,10 @@
             SEEN_ALERTS: 'landy_seen_alerts_v2'
         };
 
-        // حالة التطبيق الموحدة
         window.appState = {
-            role: 'admin', // 'admin' | 'client'
+            role: 'admin',
             lockedClientMode: false,
-            adminTab: 'villas', // 'villas' | 'billing' | 'tickets'
+            adminTab: 'villas',
             villas: [],
             clearedAllAt: 0,
             selectedAdminVillaId: null,
@@ -237,9 +239,6 @@
             } catch (e) {}
         }
 
-        /**
-         * عرض رسالة تنبيه مؤقتة (بديل آمن عن alert)
-         */
         function showToast(message, type = 'success') {
             const container = document.getElementById('toast-container');
             if (!container) return;
@@ -268,9 +267,6 @@
             if (modal) modal.classList.add('hidden');
         }
 
-        /**
-         * قراءة وتنظيف رابط قاعدة البيانات السحابية
-         */
         function getCloudDbUrl() {
             try {
                 const saved = localStorage.getItem(STORAGE_KEYS.DB_URL);
@@ -282,6 +278,7 @@
         }
 
         function openCloudModal() {
+            if (isClientOnlySession() || window.appState.role === 'client') return;
             const input = document.getElementById('cloud-db-input');
             const result = document.getElementById('cloud-test-result');
             if (input) input.value = getCloudDbUrl();
@@ -344,9 +341,6 @@
             }
         }
 
-        /**
-         * توحيد شكل بيانات الفيلا ومنع أي حقول ناقصة
-         */
         function normalizeVilla(raw, index = 0) {
             const v = (raw && typeof raw === 'object') ? raw : {};
             const id = String(v.id || `villa-${Date.now()}-${index}`).trim();
@@ -400,9 +394,6 @@
             };
         }
 
-        /**
-         * إدارة قائمة الفيلات المحذوفة محلياً وعلى السحابة
-         */
         function getDeletedVillaIds() {
             try {
                 const raw = localStorage.getItem(STORAGE_KEYS.DELETED_IDS);
@@ -495,9 +486,6 @@
             }
         }
 
-        /**
-         * حفظ وقراءة الفيلات من التخزين المحلي
-         */
         function saveLocalVillas() {
             try {
                 localStorage.setItem(STORAGE_KEYS.VILLAS, JSON.stringify(window.appState.villas || []));
@@ -520,9 +508,6 @@
             }
         }
 
-        /**
-         * حفظ واستعادة حالة الجلسة والعرض بعد عمل Refresh
-         */
         function persistActiveViewState() {
             try {
                 localStorage.setItem(STORAGE_KEYS.VIEW_STATE, JSON.stringify({
@@ -538,6 +523,8 @@
                 if (villaId) {
                     localStorage.setItem(STORAGE_KEYS.CLIENT_SESSION, String(villaId));
                     window.appState.selectedClientVillaId = String(villaId);
+                    window.appState.lockedClientMode = true;
+                    window.appState.role = 'client';
                     window.appState.clientEvictedNotice = '';
                 } else {
                     localStorage.removeItem(STORAGE_KEYS.CLIENT_SESSION);
@@ -555,9 +542,21 @@
             }
         }
 
-        /**
-         * التحقق مما إذا كان العميل قد تم إخراجه أو حذف فيلته من لوحة المهندس
-         */
+        function isClientLinkParamActive() {
+            const params = new URLSearchParams(window.location.search);
+            const hashStr = String(window.location.hash || '').toLowerCase();
+            return params.get('mode') === 'client' || hashStr.includes('client');
+        }
+
+        function isClientOnlySession() {
+            return Boolean(
+                window.appState.lockedClientMode ||
+                window.appState.role === 'client' ||
+                isClientLinkParamActive() ||
+                getSavedClientSession()
+            );
+        }
+
         function handleClientEvictionIfRemoved(cloudVillasMap, cloudDeletedIds = []) {
             const activeClientId = window.appState.selectedClientVillaId || getSavedClientSession();
             if (!activeClientId) return false;
@@ -582,9 +581,6 @@
             return false;
         }
 
-        /**
-         * إرسال فيلا واحدة أو كل الفيلات إلى السحابة
-         */
         async function pushVillaToCloud(villa) {
             if (!villa || !villa.id) return false;
             const nowIso = new Date().toISOString();
@@ -651,37 +647,6 @@
             }
         }
 
-        async function pushVillasToCloud() {
-            saveLocalVillas();
-            const dbUrl = getCloudDbUrl();
-            if (!dbUrl) return;
-            try {
-                const nowIso = new Date().toISOString();
-                const payload = {};
-                (window.appState.villas || []).forEach(v => {
-                    if (v && v.id) payload[v.id] = v;
-                });
-                const [res] = await Promise.all([
-                    fetch(`${dbUrl}/villas.json`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    }),
-                    fetch(`${dbUrl}/landy_core_state.json`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ villas: payload, updatedAt: nowIso })
-                    })
-                ]);
-                if (res.ok) updateSyncBadge(true, 'متصل لحظياً');
-            } catch (e) {
-                updateSyncBadge(false, 'حفظ محلي');
-            }
-        }
-
-        /**
-         * استخراج الفيلات من الجذر السحابي ودمجها بوضوح
-         */
         function extractVillasObjectFromCloudRoot(rawRoot) {
             if (!rawRoot || typeof rawRoot !== 'object') return {};
             const collected = {};
@@ -744,11 +709,7 @@
                 }
             });
 
-            return Array.from(mergedMap.values()).sort((a, b) => {
-                const aTime = parseTimestampMs(a.updatedAt);
-                const bTime = parseTimestampMs(b.updatedAt);
-                return bTime - aTime;
-            });
+            return Array.from(mergedMap.values()).sort((a, b) => parseTimestampMs(b.updatedAt) - parseTimestampMs(a.updatedAt));
         }
 
         function isClientTypingInForm() {
@@ -757,9 +718,6 @@
             return ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName);
         }
 
-        /**
-         * إشعار المهندس فور وصول عميل جديد أو بلاغ جديد أو إشعار دفع
-         */
         function emitAdminRealtimeAlerts(villas) {
             if (!Array.isArray(villas)) return;
             const currentKeys = new Set();
@@ -792,9 +750,6 @@
             window.appState.seenAlertKeys = currentKeys;
         }
 
-        /**
-         * مزامنة فورية مع قاعدة البيانات السحابية
-         */
         async function syncFromCloud(silent = true) {
             const dbUrl = getCloudDbUrl();
             if (!dbUrl) {
@@ -847,7 +802,7 @@
                 emitAdminRealtimeAlerts(merged);
 
                 const newestVilla = merged.find(v => !prevIds.has(v.id));
-                if (window.appState.role === 'admin') {
+                if (window.appState.role === 'admin' && !isClientOnlySession()) {
                     if (newestVilla) {
                         window.appState.selectedAdminVillaId = newestVilla.id;
                     } else if (!merged.some(v => v.id === window.appState.selectedAdminVillaId)) {
@@ -873,9 +828,6 @@
             }
         }
 
-        /**
-         * تنسيق أرقام الهواتف وإنشاء رابط واتساب مباشر
-         */
         function formatWhatsAppPhone(rawPhone) {
             const digits = String(rawPhone || '').replace(/\D+/g, '');
             if (!digits) return '';
@@ -904,9 +856,6 @@
             </a>`;
         }
 
-        /**
-         * التنقل بين الأدوار والتبويبات
-         */
         function toggleRoleMode() {
             if (isClientOnlySession()) return;
             window.appState.navHistory.push({
@@ -973,10 +922,6 @@
             }
         }
 
-        function isClientOnlySession() {
-            return Boolean(window.appState.lockedClientMode || getSavedClientSession());
-        }
-
         function copyClientRegistrationLink() {
             const baseUrl = `${window.location.origin}${window.location.pathname}`;
             const url = `${baseUrl}?mode=client#client`;
@@ -993,9 +938,6 @@
             temp.remove();
         }
 
-        /**
-         * إضافة فيلا جديدة من لوحة المهندس
-         */
         async function handleCreateVilla(event) {
             event.preventDefault();
             const owner = (document.getElementById('new-villa-owner')?.value || '').trim();
@@ -1032,9 +974,6 @@
             renderCurrentView();
         }
 
-        /**
-         * حذف فيلا واحدة وإخراج العميل المرتبط بها فوراً
-         */
         function promptDeleteVilla(id) {
             const villa = (window.appState.villas || []).find(v => v.id === id);
             if (!villa) return;
@@ -1097,9 +1036,6 @@
             renderCurrentView();
         }
 
-        /**
-         * مسح جميع الفيلات وإخراج جميع العملاء مع ثبات الحالة بعد Refresh
-         */
         function openResetDemoModal() {
             openModal('reset-demo-modal');
         }
@@ -1153,9 +1089,6 @@
             renderCurrentView();
         }
 
-        /**
-         * تحديث حالة زيارة صيانة وتأكيد السداد والرد على البلاغات من لوحة المهندس
-         */
         async function toggleVillaVisitStatus(villaId, visitIndex) {
             const villa = (window.appState.villas || []).find(v => v.id === villaId);
             if (!villa || !villa.visits[visitIndex]) return;
@@ -1193,9 +1126,6 @@
             renderCurrentView();
         }
 
-        /**
-         * تسجيل العميل الذاتي من هاتفه أو متصفحه
-         */
         async function submitClientSelfRegistration(event) {
             event.preventDefault();
             if (window.appState.clientSubmitting) return;
@@ -1248,9 +1178,6 @@
             }
         }
 
-        /**
-         * تسجيل خروج العميل ومسح جلسته فوراً
-         */
         function logoutClientSession() {
             saveClientSession(null);
             window.appState.clientEvictedNotice = '';
@@ -1258,9 +1185,6 @@
             renderCurrentView();
         }
 
-        /**
-         * إرسال بلاغ أو إشعار دفع من صفحة العميل
-         */
         async function submitClientTicket(event, villaId) {
             event.preventDefault();
             const input = document.getElementById('client-ticket-input');
@@ -1297,10 +1221,12 @@
             renderCurrentView();
         }
 
-        /**
-         * رسم واجهة المهندس
-         */
         function renderAdminView() {
+            if (isClientOnlySession()) {
+                window.appState.role = 'client';
+                return renderClientView();
+            }
+
             const villas = window.appState.villas || [];
             const totalVillas = villas.length;
             const totalVisitsPlanned = villas.reduce((acc, v) => acc + (v.visits?.length || 0), 0);
@@ -1514,9 +1440,6 @@
             return `${kpiHtml}${toolbarHtml}${tabContentHtml}`;
         }
 
-        /**
-         * رسم واجهة العميل (تسجيل جديد أو متابعة حساب الفيلا المسجل)
-         */
         function renderClientView() {
             const sessionId = window.appState.selectedClientVillaId || getSavedClientSession();
             const deletedSet = new Set(getDeletedVillaIds());
@@ -1624,15 +1547,12 @@
             `;
         }
 
-        /**
-         * إعادة رسم الواجهة الحالية وتحديث أزرار الهيدر
-         */
         function renderCurrentView() {
             applyBrandLogos();
             const root = document.getElementById('app-root');
             const backBtn = document.getElementById('back-btn');
             const switchBtn = document.getElementById('switch-role-btn');
-            const cloudBtn = document.querySelector('button[onclick="openCloudModal()"]');
+            const cloudBtn = document.getElementById('cloud-settings-btn');
             if (!root) return;
 
             const clientOnly = isClientOnlySession();
@@ -1656,14 +1576,9 @@
                 : renderAdminView();
         }
 
-        /**
-         * تهيئة التطبيق عند التحميل
-         */
         async function bootLandyApp() {
             window.appState.clearedAllAt = getClearedAllAt();
-            const params = new URLSearchParams(window.location.search);
-            const hashStr = String(window.location.hash || '').toLowerCase();
-            const clientLinkMode = params.get('mode') === 'client' || hashStr.includes('client');
+            const clientLinkMode = isClientLinkParamActive();
             const savedClientId = getSavedClientSession();
 
             window.appState.lockedClientMode = Boolean(clientLinkMode || savedClientId);
