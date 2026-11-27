@@ -979,10 +979,10 @@
         }
 
         async function pushVillaToCloud(villa) {
-            if (!villa || !villa.id) return;
+            if (!villa || !villa.id) return false;
             saveLocalVillas();
             const dbUrl = getCloudDbUrl();
-            if (!dbUrl) return;
+            if (!dbUrl) return false;
             try {
                 const res = await fetch(`${dbUrl}/villas/${encodeURIComponent(villa.id)}.json`, {
                     method: 'PUT',
@@ -997,6 +997,11 @@
                 coreMap[villa.id] = villa;
 
                 await Promise.allSettled([
+                    fetch(`${dbUrl}/villas.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(coreMap)
+                    }),
                     fetch(`${dbUrl}/landy_core_state.json`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
@@ -1014,14 +1019,20 @@
                     if (window.appState.role === 'client') {
                         showToast('تم حفظ بياناتك في السحابة وإرسالها للمهندس ✓');
                     }
+                    return true;
                 } else {
                     updateSyncBadge(false, `خطأ حفظ (${res.status})`);
                     if (window.appState.role === 'client') {
                         showToast(`تعذر حفظ البيانات في السحابة (${res.status})`, 'warn');
                     }
+                    return false;
                 }
             } catch (e) {
                 updateSyncBadge(false, 'حفظ محلي');
+                if (window.appState.role === 'client') {
+                    showToast('تعذر الاتصال بالسحابة، تم الحفظ محلياً مؤقتاً', 'warn');
+                }
+                return false;
             }
         }
 
@@ -2089,7 +2100,7 @@
             `;
         }
 
-        function submitClientSelfRegistration(e) {
+        async function submitClientSelfRegistration(e) {
             e.preventDefault();
             if (window.appState.clientSubmitting) return;
             window.appState.clientSubmitting = true;
@@ -2146,7 +2157,7 @@
                 syncClientBrowserUrl(existing.id, 0);
                 persistActiveViewState();
                 saveLocalVillas();
-                pushVillaToCloud(existing);
+                await pushVillaToCloud(existing);
                 checkMonthlyClientBillingNotification(existing);
                 showToast(`أهلاً بك يا ${existing.owner}! تم ربط ${existing.number} بنجاح ✓`);
             } finally {
