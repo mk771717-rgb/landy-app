@@ -468,6 +468,27 @@
             saveDeletedVillaIds(filtered);
         }
 
+        async function restoreDeletedVillaInCloud(villaId) {
+            if (!villaId) return;
+            unmarkVillaAsDeleted(villaId);
+            const dbUrl = getConfiguredDbUrl();
+            if (!dbUrl) return;
+            try {
+                await Promise.allSettled([
+                    fetch(`${dbUrl}/landy_state/deletedVillas/${encodeURIComponent(villaId)}.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(null)
+                    }),
+                    fetch(`${dbUrl}/landy_state/deletedVillas.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(buildDeletedMapFromList(loadDeletedVillaIds()))
+                    })
+                ]);
+            } catch (e) {}
+        }
+
         // =========================================================
         // 0. دعم التثبيت كـ تطبيق مستقل (PWA Manifest & Service Worker)
         // =========================================================
@@ -486,7 +507,7 @@
         }
 
         function setupPwaManifestAndWorker() {
-            const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#3B6E11"/><path d="M118 112 V386 H342" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M196 372 C196 266 204 188 228 124" stroke="#FFFFFF" stroke-width="18" stroke-linecap="round" fill="none"/><path d="M220 148 C178 92 122 78 86 106 C122 148 178 156 220 148 Z" fill="#A3E635"/><path d="M228 134 C270 72 326 64 362 98 C326 140 270 146 228 134 Z" fill="#FFFFFF"/><path d="M214 226 C164 176 108 170 74 204 C116 246 172 246 214 226 Z" fill="#FFFFFF"/><path d="M222 212 C278 164 334 164 368 198 C326 240 270 240 222 212 Z" fill="#A3E635"/></svg>`;
+            const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#F8FAFC"/><path d="M126 112 V394 H276 L248 358 H162 V112 Z" fill="#467309"/><path d="M144 128 V376 H254" stroke="#467309" stroke-width="10" fill="none"/><path d="M188 326 C196 254 224 198 258 158" stroke="#467309" stroke-width="14" stroke-linecap="round" fill="none"/><path d="M254 162 C232 126 258 96 286 108 C312 118 308 156 276 168 Z" fill="#F8FAFC" stroke="#467309" stroke-width="11" stroke-linejoin="round"/><path d="M266 112 C272 130 272 146 266 164" stroke="#467309" stroke-width="8" fill="none"/><path d="M208 256 C236 226 276 222 302 238 C280 264 242 268 208 256 Z" fill="#F8FAFC" stroke="#467309" stroke-width="11" stroke-linejoin="round"/></svg>`;
             const iconDataUrl = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(iconSvg)));
 
             const manifestObj = {
@@ -2003,7 +2024,7 @@
                 : window.appState.villas.find(v => v.number.trim().toLowerCase() === number.toLowerCase());
 
             if (targetVilla) {
-                unmarkVillaAsDeleted(targetVilla.id);
+                await restoreDeletedVillaInCloud(targetVilla.id);
                 targetVilla.owner = owner;
                 targetVilla.number = number;
                 targetVilla.phone = phone;
@@ -2012,7 +2033,7 @@
                 await syncVillaToCloud(targetVilla);
             } else {
                 const newId = 'v_' + Date.now().toString(36);
-                unmarkVillaAsDeleted(newId);
+                await restoreDeletedVillaInCloud(newId);
                 const now = new Date();
                 const cycleStartStr = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
                 const monthInfo = getCurrentBillingMonthInfo();
@@ -2498,7 +2519,8 @@
                 const normalized = vParam.trim().toLowerCase();
                 if (/^v([0-9]+|_[a-z0-9]+)$/.test(normalized)) {
                     if (deletedSet.has(normalized)) {
-                        window.appState.lockedVillaCode = null;
+                        window.appState.lockedVillaCode = normalized;
+                        window.appState.selectedClientVillaId = normalized;
                         window.appState.isGeneralClientOnboarding = true;
                         window.appState.role = 'client';
                         return;
