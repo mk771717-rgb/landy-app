@@ -189,6 +189,7 @@
         // حالة التطبيق الموحدة
         window.appState = {
             role: 'admin', // 'admin' | 'client'
+            lockedClientMode: false,
             adminTab: 'villas', // 'villas' | 'billing' | 'tickets'
             villas: [],
             clearedAllAt: 0,
@@ -907,6 +908,7 @@
          * التنقل بين الأدوار والتبويبات
          */
         function toggleRoleMode() {
+            if (isClientOnlySession()) return;
             window.appState.navHistory.push({
                 role: window.appState.role,
                 adminTab: window.appState.adminTab,
@@ -918,32 +920,66 @@
         }
 
         function goBackView() {
+            if (isClientOnlySession()) return;
             const prev = window.appState.navHistory.pop();
             if (prev) {
-                window.appState.role = prev.role;
-                window.appState.adminTab = prev.adminTab;
-                window.appState.selectedAdminVillaId = prev.selectedAdminVillaId;
-            } else {
-                window.appState.role = 'admin';
+                window.appState.role = prev.role || 'admin';
+                window.appState.adminTab = prev.adminTab || 'villas';
+                window.appState.selectedAdminVillaId = prev.selectedAdminVillaId || null;
+                persistActiveViewState();
+                renderCurrentView();
+                return;
             }
+            window.appState.role = 'admin';
             persistActiveViewState();
             renderCurrentView();
         }
 
         function setAdminTab(tab) {
+            if (!['villas', 'billing', 'tickets'].includes(tab)) return;
             window.appState.adminTab = tab;
             persistActiveViewState();
             renderCurrentView();
         }
 
-        function selectAdminVilla(id) {
-            window.appState.selectedAdminVillaId = id;
+        function selectAdminVilla(villaId) {
+            window.appState.selectedAdminVillaId = villaId;
             persistActiveViewState();
             renderCurrentView();
         }
 
+        function renderBrandLogoSvg(sizeClass = 'w-10 h-10') {
+            return `
+                <div class="${sizeClass} rounded-xl bg-gradient-to-br from-emerald-700 via-emerald-800 to-emerald-950 text-white flex items-center justify-center shadow-sm border border-emerald-600/30 shrink-0" aria-label="Landy Logo">
+                    <svg viewBox="0 0 36 36" class="w-6 h-6" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M9 26V10H13.5V22H21.5V26H9Z" fill="#FFFFFF"/>
+                        <path d="M22.5 19.5C22.5 14.5 26.8 10.5 30 10C29.5 14.8 26.5 18.8 22.5 19.5Z" fill="#86EFAC"/>
+                        <path d="M22.5 19.5C25.2 17.5 28.2 17.2 30.5 18.2C28.5 20.8 25.5 21.5 22.5 19.5Z" fill="#4ADE80"/>
+                    </svg>
+                </div>
+            `;
+        }
+
+        function applyBrandLogos() {
+            const headerLogoContainer = document.querySelector('header .flex.items-center.gap-2');
+            if (headerLogoContainer) {
+                headerLogoContainer.innerHTML = `
+                    ${renderBrandLogoSvg('w-10 h-10')}
+                    <div>
+                        <div class="font-extrabold text-emerald-950 text-sm sm:text-base leading-tight">Landy for Landscape</div>
+                        <div class="text-[11px] text-emerald-700">متابعة الصيانة الدورية واللاندسكيب</div>
+                    </div>
+                `;
+            }
+        }
+
+        function isClientOnlySession() {
+            return Boolean(window.appState.lockedClientMode || getSavedClientSession());
+        }
+
         function copyClientRegistrationLink() {
-            const url = `${window.location.origin}${window.location.pathname}?mode=client`;
+            const baseUrl = `${window.location.origin}${window.location.pathname}`;
+            const url = `${baseUrl}?mode=client#client`;
             const temp = document.createElement('input');
             temp.value = url;
             document.body.appendChild(temp);
@@ -1496,7 +1532,8 @@
                 return `
                     ${evictionBanner}
                     <div class="max-w-lg mx-auto card-soft p-5 sm:p-7 space-y-4">
-                        <div class="text-center space-y-1">
+                        <div class="flex flex-col items-center text-center space-y-2">
+                            ${renderBrandLogoSvg('w-14 h-14')}
                             <h1 class="text-xl sm:text-2xl font-extrabold text-emerald-950">تسجيل عميل جديد — Landy</h1>
                             <p class="text-xs sm:text-sm text-slate-600">أدخل بياناتك لتفعيل متابعة زيارات الصيانة واللاندسكيب وإرسال البلاغات مباشرة.</p>
                         </div>
@@ -1591,16 +1628,27 @@
          * إعادة رسم الواجهة الحالية وتحديث أزرار الهيدر
          */
         function renderCurrentView() {
+            applyBrandLogos();
             const root = document.getElementById('app-root');
             const backBtn = document.getElementById('back-btn');
             const switchBtn = document.getElementById('switch-role-btn');
+            const cloudBtn = document.querySelector('button[onclick="openCloudModal()"]');
             if (!root) return;
 
+            const clientOnly = isClientOnlySession();
+            if (clientOnly) {
+                window.appState.role = 'client';
+            }
+
             if (backBtn) {
-                backBtn.classList.toggle('hidden', window.appState.navHistory.length === 0);
+                backBtn.classList.toggle('hidden', clientOnly || window.appState.navHistory.length === 0);
             }
             if (switchBtn) {
+                switchBtn.classList.toggle('hidden', clientOnly);
                 switchBtn.textContent = window.appState.role === 'admin' ? 'معاينة كعميل' : 'لوحة المهندس';
+            }
+            if (cloudBtn) {
+                cloudBtn.classList.toggle('hidden', clientOnly);
             }
 
             root.innerHTML = window.appState.role === 'client'
@@ -1613,9 +1661,17 @@
          */
         async function bootLandyApp() {
             window.appState.clearedAllAt = getClearedAllAt();
+            const params = new URLSearchParams(window.location.search);
+            const hashStr = String(window.location.hash || '').toLowerCase();
+            const clientLinkMode = params.get('mode') === 'client' || hashStr.includes('client');
+            const savedClientId = getSavedClientSession();
+
+            window.appState.lockedClientMode = Boolean(clientLinkMode || savedClientId);
+            window.appState.selectedClientVillaId = savedClientId;
+
             try {
                 const savedViewRaw = localStorage.getItem(STORAGE_KEYS.VIEW_STATE);
-                if (savedViewRaw) {
+                if (savedViewRaw && !window.appState.lockedClientMode) {
                     const savedView = JSON.parse(savedViewRaw);
                     if (savedView && typeof savedView === 'object') {
                         if (savedView.role === 'admin' || savedView.role === 'client') {
@@ -1631,12 +1687,10 @@
                 }
             } catch (e) {}
 
-            const params = new URLSearchParams(window.location.search);
-            if (params.get('mode') === 'client') {
+            if (window.appState.lockedClientMode) {
                 window.appState.role = 'client';
             }
 
-            window.appState.selectedClientVillaId = getSavedClientSession();
             window.appState.villas = loadLocalVillas();
             renderCurrentView();
 
