@@ -1110,12 +1110,6 @@
             const deleted = new Set([...getDeletedVillaIds(), ...cloudDeletedIds]);
             const mergedMap = new Map();
 
-            (window.appState.villas || []).forEach((v, i) => {
-                if (v && v.id && !deleted.has(v.id)) {
-                    mergedMap.set(v.id, normalizeVilla(v, i));
-                }
-            });
-
             if (cloudData && typeof cloudData === 'object') {
                 const entries = Array.isArray(cloudData)
                     ? cloudData.map((val, idx) => [val && val.id ? val.id : ('villa-' + idx), val])
@@ -1123,60 +1117,43 @@
 
                 entries.forEach(([k, rawVilla], idx) => {
                     if (!rawVilla || typeof rawVilla !== 'object') return;
-                    const resolvedId = rawVilla.id || k;
-                    if (!resolvedId || deleted.has(resolvedId)) return;
+                    const resolvedId = String(rawVilla.id || k).trim();
+                    if (!resolvedId) return;
+
+                    // إذا كانت الفيلا موجودة فعلياً في السحابة، نزيلها من قائمة المحذوفات القديمة حتى لا تختفي بالغلط
+                    if (deleted.has(resolvedId)) {
+                        removeDeletedVillaId(resolvedId);
+                    }
 
                     const cloudVilla = normalizeVilla(Object.assign({ id: resolvedId }, rawVilla), idx);
-                    const localVilla = mergedMap.get(resolvedId);
-
-                    if (!localVilla) {
-                        mergedMap.set(resolvedId, cloudVilla);
-                    } else {
-                        const combinedTicketsMap = new Map();
-                        (localVilla.tickets || []).forEach(t => { if (t && t.id) combinedTicketsMap.set(t.id, t); });
-                        (cloudVilla.tickets || []).forEach(t => {
-                            if (!t || !t.id) return;
-                            const prev = combinedTicketsMap.get(t.id);
-                            if (!prev || t.status === 'resolved') combinedTicketsMap.set(t.id, t);
-                        });
-                        const mergedTickets = Array.from(combinedTicketsMap.values()).sort((a, b) =>
-                            String(b.id).localeCompare(String(a.id))
-                        );
-
-                        const mergedVisits = cloudVilla.visits.map((cVis, vi) => {
-                            const lVis = localVilla.visits?.[vi];
-                            if (!lVis) return cVis;
-                            const photoMap = new Map();
-                            (cVis.photos || []).forEach(p => { if (p && p.id) photoMap.set(p.id, p); });
-                            (lVis.photos || []).forEach(p => { if (p && p.id) photoMap.set(p.id, p); });
-                            return Object.assign({}, cVis, {
-                                status: (lVis.status === 'completed' || cVis.status === 'completed') ? 'completed' : cVis.status,
-                                date: lVis.date || cVis.date || '',
-                                notes: lVis.notes || cVis.notes || '',
-                                tasks: Object.assign({}, cVis.tasks || {}, lVis.tasks || {}),
-                                photos: Array.from(photoMap.values())
-                            });
-                        });
-
-                        const paymentPriority = { unpaid: 0, pending_review: 1, paid: 2 };
-                        const chosenPaymentStatus = (paymentPriority[localVilla.paymentStatus] || 0) >= (paymentPriority[cloudVilla.paymentStatus] || 0)
-                            ? localVilla.paymentStatus
-                            : cloudVilla.paymentStatus;
-
-                        mergedMap.set(resolvedId, Object.assign({}, cloudVilla, {
-                            owner: cloudVilla.owner || localVilla.owner,
-                            number: cloudVilla.number || localVilla.number,
-                            location: cloudVilla.location || localVilla.location,
-                            phone: cloudVilla.phone || localVilla.phone,
-                            createdByClient: Boolean(cloudVilla.createdByClient || localVilla.createdByClient),
-                            paymentStatus: chosenPaymentStatus,
-                            paymentNotifiedAt: cloudVilla.paymentNotifiedAt || localVilla.paymentNotifiedAt || '',
-                            tickets: mergedTickets,
-                            visits: mergedVisits
-                        }));
-                    }
+                    mergedMap.set(resolvedId, cloudVilla);
                 });
             }
+
+            (window.appState.villas || []).forEach((v, i) => {
+                if (!v || !v.id) return;
+                const id = String(v.id).trim();
+                if (deleted.has(id)) return;
+                if (!mergedMap.has(id)) {
+                    mergedMap.set(id, normalizeVilla(v, i));
+                } else {
+                    const cVilla = mergedMap.get(id);
+                    const lVilla = normalizeVilla(v, i);
+                    const paymentPriority = { unpaid: 0, pending_review: 1, paid: 2 };
+                    const chosenPayment = (paymentPriority[lVilla.paymentStatus] || 0) >= (paymentPriority[cVilla.paymentStatus] || 0)
+                        ? lVilla.paymentStatus
+                        : cVilla.paymentStatus;
+                    mergedMap.set(id, Object.assign({}, cVilla, {
+                        owner: cVilla.owner || lVilla.owner,
+                        number: cVilla.number || lVilla.number,
+                        location: cVilla.location || lVilla.location,
+                        phone: cVilla.phone || lVilla.phone,
+                        createdByClient: Boolean(cVilla.createdByClient || lVilla.createdByClient),
+                        paymentStatus: chosenPayment,
+                        paymentNotifiedAt: cVilla.paymentNotifiedAt || lVilla.paymentNotifiedAt || ''
+                    }));
+                }
+            });
 
             return Array.from(mergedMap.values()).sort((a, b) => {
                 const aTime = Number(String(a.id || '').replace(/\D+/g, '')) || 0;
@@ -1275,14 +1252,16 @@
                     emitAdminRealtimeAlerts(window.appState.villas);
 
                     const newestVilla = merged.find(v => !prevIds.has(v.id));
-                    if (window.appState.role === 'admin' && newestVilla) {
-                        window.appState.selectedAdminVillaId = newestVilla.id;
+                    if (window.appState.role === 'admin') {
+                        if (newestVilla) {
+                            window.appState.selectedAdminVillaId = newestVilla.id;
+                        } else if (!window.appState.selectedAdminVillaId && merged.length > 0) {
+                            window.appState.selectedAdminVillaId = merged[0].id;
+                        }
                         persistActiveViewState();
                     }
 
-                    if (!isClientTypingInForm() || evictedNow || window.appState.role === 'admin') {
-                        renderCurrentView();
-                    }
+                    renderCurrentView();
                     if (!silent) showToast(`تم تحديث البيانات (${window.appState.villas.length} فيلا) ✓`);
                 } else if (evictedNow || window.appState.villas.length > 0) {
                     if (!isClientTypingInForm() || evictedNow) {
