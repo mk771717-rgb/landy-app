@@ -417,6 +417,7 @@
         const PUBLIC_APP_URL_KEY = 'landy_public_app_url_v1';
         const SOUND_ALERTS_KEY = 'landy_sound_alerts_v1';
         const NOTIFIED_EVENTS_KEY = 'landy_seen_alert_keys_v1';
+        const CLIENT_DRAFT_KEY = 'landy_client_reg_draft_v1';
 
         window.appState = window.appState || {
             role: 'admin',
@@ -427,6 +428,7 @@
             selectedClientVisitIdx: 0,
             lockedVillaCode: null,
             isGeneralClientOnboarding: false,
+            clientSubmitting: false,
             villas: [],
             navHistory: []
         };
@@ -1125,6 +1127,9 @@
         function isClientTypingInForm() {
             if (window.appState.role !== 'client') return false;
             if (window.appState.clientSubmitting) return true;
+            // إذا كان العميل في شاشة تسجيل فيلا جديدة، لا تقاطع الفورم أبداً بإعادة الرسم التلقائي
+            const regFormExists = Boolean(document.getElementById('client-reg-villa-number'));
+            if (regFormExists) return true;
             const active = document.activeElement;
             if (!active) return false;
             const clientSection = document.getElementById('client-portal-section');
@@ -1133,63 +1138,32 @@
             return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
         }
 
-        let villaIdPendingDelete = null;
-
-        function promptDeleteSingleVilla(villaId) {
-            const v = window.appState.villas.find(item => item.id === villaId);
-            if (!v) return;
-            villaIdPendingDelete = villaId;
-            const txt = document.getElementById('delete-villa-confirm-text');
-            if (txt) txt.textContent = `هل أنت متأكد من حذف (${v.number} - ${v.owner}) من المنظومة ومن السحابة؟`;
-            const btn = document.getElementById('btn-confirm-delete-villa');
-            if (btn) {
-                btn.onclick = async () => {
-                    const targetId = villaIdPendingDelete;
-                    if (!targetId) return;
-                    addDeletedVillaId(targetId);
-                    window.appState.villas = window.appState.villas.filter(item => item.id !== targetId);
-                    if (window.appState.selectedAdminVillaId === targetId) {
-                        window.appState.selectedAdminVillaId = window.appState.villas[0]?.id || null;
-                    }
-                    if (window.appState.selectedClientVillaId === targetId) {
-                        window.appState.selectedClientVillaId = null;
-                    }
-                    saveLocalVillas();
-                    persistActiveViewState();
-
-                    const dbUrl = getCloudDbUrl();
-                    if (dbUrl) {
-                        try {
-                            await fetch(`${dbUrl}/villas/${encodeURIComponent(targetId)}.json`, {
-                                method: 'DELETE'
-                            });
-                        } catch (e) {}
-                    }
-
-                    villaIdPendingDelete = null;
-                    closeModal('delete-villa-modal');
-                    showToast('تم حذف الفيلا بنجاح ✓');
-                    renderCurrentView();
+        function saveClientRegistrationDraft() {
+            try {
+                const draft = {
+                    number: document.getElementById('client-reg-villa-number')?.value || '',
+                    owner: document.getElementById('client-reg-owner')?.value || '',
+                    phone: document.getElementById('client-reg-phone')?.value || '',
+                    location: document.getElementById('client-reg-location')?.value || ''
                 };
-            }
-            openModal('delete-villa-modal');
+                sessionStorage.setItem(CLIENT_DRAFT_KEY, JSON.stringify(draft));
+            } catch (e) {}
         }
 
-        function copyTextFallback(text) {
+        function restoreClientRegistrationDraft() {
             try {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(text).catch(() => {});
-                }
-            } catch (e) {}
-            try {
-                const ta = document.createElement('textarea');
-                ta.value = text;
-                ta.style.position = 'fixed';
-                ta.style.opacity = '0';
-                document.body.appendChild(ta);
-                ta.select();
-                document.execCommand('copy');
-                document.body.removeChild(ta);
+                const raw = sessionStorage.getItem(CLIENT_DRAFT_KEY);
+                if (!raw) return;
+                const draft = JSON.parse(raw);
+                if (!draft) return;
+                const n = document.getElementById('client-reg-villa-number');
+                const o = document.getElementById('client-reg-owner');
+                const p = document.getElementById('client-reg-phone');
+                const l = document.getElementById('client-reg-location');
+                if (n && !n.value && draft.number) n.value = draft.number;
+                if (o && !o.value && draft.owner) o.value = draft.owner;
+                if (p && !p.value && draft.phone) p.value = draft.phone;
+                if (l && !l.value && draft.location) l.value = draft.location;
             } catch (e) {}
         }
 
@@ -1826,6 +1800,7 @@
                 window.appState.selectedClientVillaId = existing.id;
                 window.appState.selectedClientVisitIdx = 0;
                 window.appState.isGeneralClientOnboarding = false;
+                try { sessionStorage.removeItem(CLIENT_DRAFT_KEY); } catch (err) {}
                 syncClientBrowserUrl(existing.id, 0);
                 persistActiveViewState();
                 saveLocalVillas();
@@ -1944,8 +1919,7 @@
                             <div class="flex justify-center"><div class="landy-logo-slot" data-size="lg"></div></div>
                             <h1 class="text-xl font-black text-slate-900">بوابة عملاء Landy</h1>
                             <p class="text-xs sm:text-sm font-bold text-slate-500">سجل بيانات فيلتك لمتابعة زيارات الصيانة الدورية والصور والتقارير</p>
-                        </div>
-                        <form onsubmit="submitClientSelfRegistration(event)" class="space-y-3.5">
+                        <form onsubmit="submitClientSelfRegistration(event)" oninput="saveClientRegistrationDraft()" class="space-y-3.5">
                             <div>
                                 <label class="block text-xs font-extrabold text-slate-700 mb-1">رقم / اسم الفيلا *</label>
                                 <input type="text" id="client-reg-villa-number" required placeholder="مثال: فيلا 15" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-3 text-sm font-bold focus:outline-none focus:border-landy-700">
@@ -1973,6 +1947,7 @@
                         </form>
                     </div>
                 `;
+                restoreClientRegistrationDraft();
                 renderBrandLogos();
                 refreshIcons();
                 return;
