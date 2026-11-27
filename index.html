@@ -146,11 +146,11 @@
                     <i data-lucide="user-plus" class="w-4 h-4"></i>
                     <span>نسخ رابط تسجيل العملاء</span>
                 </button>
-                <button type="button" onclick="openResetDemoConfirmModal()" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition flex items-center gap-1.5">
+                <button type="button" onclick="openResetDemoConfirmModal()" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition flex items-center gap-1.5">
                     <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                     <span>مسح التجريبي</span>
                 </button>
-                <button type="button" onclick="startNewBillingCycleForAll()" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-800 transition flex items-center gap-1.5">
+                <button type="button" onclick="startNewBillingCycleForAll()" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-800 transition flex items-center gap-1.5">
                     <i data-lucide="rotate-ccw" class="w-3.5 h-3.5 text-landy-700"></i>
                     <span>دورة شهرية جديدة</span>
                 </button>
@@ -401,13 +401,13 @@
         const CACHE_VILLAS_KEY = 'landy_cache_villas_lite_v3';
         const CACHE_DELETED_VILLAS_KEY = 'landy_deleted_villa_ids_v1';
         const CACHE_LOGO_KEY = 'landy_cache_brand_logo_v3';
-        const CACHE_PHOTOS_PREFIX = 'landy_cache_photo_';
         const CLIENT_SESSION_KEY = 'landy_registered_client_v1';
         const CLIENT_OWNED_VILLAS_KEY = 'landy_client_owned_villas_v1';
         const VIEW_STATE_KEY = 'landy_active_view_state_v1';
         const CLOUD_DB_URL_KEY = 'landy_cloud_db_url_v1';
         const PUBLIC_APP_URL_KEY = 'landy_public_app_url_v1';
         const SOUND_ALERTS_KEY = 'landy_sound_alerts_v1';
+        const NOTIFIED_EVENTS_KEY = 'landy_seen_alert_keys_v1';
 
         window.appState = window.appState || {
             role: 'admin',
@@ -421,6 +421,26 @@
             villas: [],
             navHistory: []
         };
+
+        function getSeenAlertKeys() {
+            try {
+                const raw = localStorage.getItem(NOTIFIED_EVENTS_KEY);
+                const arr = raw ? JSON.parse(raw) : [];
+                return Array.isArray(arr) ? arr : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function markAlertKeySeen(key) {
+            if (!key) return;
+            const list = getSeenAlertKeys();
+            if (!list.includes(key)) {
+                list.push(key);
+                if (list.length > 250) list.shift();
+                localStorage.setItem(NOTIFIED_EVENTS_KEY, JSON.stringify(list));
+            }
+        }
 
         function loadPersistedViewState() {
             try {
@@ -555,6 +575,7 @@
                 billingMonth: v.billingMonth || new Date().toISOString().slice(0, 7),
                 paymentStatus: v.paymentStatus || 'unpaid',
                 paymentNotifiedAt: v.paymentNotifiedAt || '',
+                createdByClient: Boolean(v.createdByClient),
                 visits: visits.map((vis, i) => ({
                     id: vis.id || ('visit-' + (i + 1)),
                     number: i + 1,
@@ -693,12 +714,39 @@
             });
         }
 
-        function sendPhoneNotification(title, body) {
+        function sendPhoneNotification(title, body, uniqueKey = '') {
+            if (uniqueKey) {
+                if (getSeenAlertKeys().includes(uniqueKey)) return;
+                markAlertKeySeen(uniqueKey);
+            }
             playAlertBeep();
+            showToast(`${title}: ${body}`);
             if ('Notification' in window && Notification.permission === 'granted') {
                 try {
                     new Notification(title, { body, dir: 'rtl', lang: 'ar' });
                 } catch (e) {}
+            }
+        }
+
+        function checkMonthlyClientBillingNotification(villa) {
+            if (!villa) return;
+            const currentMonth = new Date().toISOString().slice(0, 7);
+            if (villa.billingMonth !== currentMonth) {
+                villa.billingMonth = currentMonth;
+                if (villa.paymentStatus === 'paid') {
+                    villa.paymentStatus = 'unpaid';
+                }
+                pushVillaToCloud(villa);
+            }
+            if (villa.paymentStatus !== 'paid') {
+                const key = `bill-${villa.id}-${currentMonth}`;
+                if (!getSeenAlertKeys().includes(key)) {
+                    sendPhoneNotification(
+                        `تذكير اشتراك الصيانة - ${villa.number}`,
+                        `موعد سداد اشتراك الصيانة الشهري (${villa.monthlyFee} ج.م) لشهر ${currentMonth}.`,
+                        key
+                    );
+                }
             }
         }
 
@@ -711,6 +759,23 @@
             if (txt) txt.textContent = text || (connected ? 'متصل لحظياً' : 'محلي');
             if (dotM) dotM.className = `w-1.5 h-1.5 rounded-full ${connected ? 'bg-landy-600' : 'bg-amber-500'}`;
             if (txtM) txtM.textContent = connected ? 'متصل' : 'محلي';
+        }
+
+        async function pushVillaToCloud(villa) {
+            if (!villa || !villa.id) return;
+            saveLocalVillas();
+            const dbUrl = getCloudDbUrl();
+            if (!dbUrl) return;
+            try {
+                const res = await fetch(`${dbUrl}/villas/${encodeURIComponent(villa.id)}.json`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(villa)
+                });
+                if (res.ok) updateSyncBadge(true, 'متصل لحظياً');
+            } catch (e) {
+                updateSyncBadge(false, 'حفظ محلي');
+            }
         }
 
         async function pushVillasToCloud() {
@@ -731,6 +796,102 @@
             }
         }
 
+        function mergeVillasWithCloud(cloudData) {
+            const deleted = new Set(getDeletedVillaIds());
+            const mergedMap = new Map();
+
+            (window.appState.villas || []).forEach((v, i) => {
+                if (v && v.id && !deleted.has(v.id)) {
+                    mergedMap.set(v.id, normalizeVilla(v, i));
+                }
+            });
+
+            if (cloudData && typeof cloudData === 'object') {
+                Object.keys(cloudData).forEach((k, idx) => {
+                    if (!cloudData[k] || deleted.has(k)) return;
+                    const cloudVilla = normalizeVilla(Object.assign({ id: k }, cloudData[k]), idx);
+                    const localVilla = mergedMap.get(k);
+
+                    if (!localVilla) {
+                        mergedMap.set(k, cloudVilla);
+                    } else {
+                        const combinedTicketsMap = new Map();
+                        (localVilla.tickets || []).forEach(t => { if (t && t.id) combinedTicketsMap.set(t.id, t); });
+                        (cloudVilla.tickets || []).forEach(t => {
+                            if (!t || !t.id) return;
+                            const prev = combinedTicketsMap.get(t.id);
+                            if (!prev || t.status === 'resolved') combinedTicketsMap.set(t.id, t);
+                        });
+                        const mergedTickets = Array.from(combinedTicketsMap.values()).sort((a, b) =>
+                            String(b.id).localeCompare(String(a.id))
+                        );
+
+                        const mergedVisits = cloudVilla.visits.map((cVis, vi) => {
+                            const lVis = localVilla.visits?.[vi];
+                            if (!lVis) return cVis;
+                            const photoMap = new Map();
+                            (cVis.photos || []).forEach(p => { if (p && p.id) photoMap.set(p.id, p); });
+                            (lVis.photos || []).forEach(p => { if (p && p.id) photoMap.set(p.id, p); });
+                            return Object.assign({}, cVis, {
+                                status: (lVis.status === 'completed' || cVis.status === 'completed') ? 'completed' : cVis.status,
+                                date: lVis.date || cVis.date || '',
+                                notes: lVis.notes || cVis.notes || '',
+                                tasks: Object.assign({}, cVis.tasks || {}, lVis.tasks || {}),
+                                photos: Array.from(photoMap.values())
+                            });
+                        });
+
+                        const paymentPriority = { unpaid: 0, pending_review: 1, paid: 2 };
+                        const chosenPaymentStatus = (paymentPriority[localVilla.paymentStatus] || 0) >= (paymentPriority[cloudVilla.paymentStatus] || 0)
+                            ? localVilla.paymentStatus
+                            : cloudVilla.paymentStatus;
+
+                        mergedMap.set(k, Object.assign({}, cloudVilla, {
+                            owner: localVilla.owner || cloudVilla.owner,
+                            number: localVilla.number || cloudVilla.number,
+                            location: localVilla.location || cloudVilla.location,
+                            phone: localVilla.phone || cloudVilla.phone,
+                            paymentStatus: chosenPaymentStatus,
+                            paymentNotifiedAt: localVilla.paymentNotifiedAt || cloudVilla.paymentNotifiedAt || '',
+                            tickets: mergedTickets,
+                            visits: mergedVisits
+                        }));
+                    }
+                });
+            }
+
+            return Array.from(mergedMap.values());
+        }
+
+        function emitAdminRealtimeAlerts(villas) {
+            if (window.appState.role !== 'admin') return;
+            villas.forEach(v => {
+                if (v.createdByClient) {
+                    sendPhoneNotification(
+                        `عميل جديد سجل - ${v.number}`,
+                        `سجل العميل (${v.owner}) بيانات فيلته على التطبيق.`,
+                        `new-client-${v.id}`
+                    );
+                }
+                if (v.paymentStatus === 'pending_review') {
+                    sendPhoneNotification(
+                        `إشعار سداد جديد - ${v.number}`,
+                        `أبلغ العميل (${v.owner}) بالسداد وبانتظار مراجعتك وتأكيدك.`,
+                        `pay-review-${v.id}-${v.billingMonth}-${v.paymentNotifiedAt || 'now'}`
+                    );
+                }
+                (v.tickets || []).forEach(t => {
+                    if (t && t.status === 'open') {
+                        sendPhoneNotification(
+                            `شكوى / بلاغ صيانة - ${v.number}`,
+                            `${v.owner}: ${t.message}`,
+                            `ticket-open-${v.id}-${t.id}`
+                        );
+                    }
+                });
+            });
+        }
+
         async function syncFromCloud(silent = true) {
             const dbUrl = getCloudDbUrl();
             if (!dbUrl) return;
@@ -740,30 +901,9 @@
                 const data = await res.json();
                 updateSyncBadge(true, 'متصل لحظياً');
                 if (data && typeof data === 'object') {
-                    const deleted = getDeletedVillaIds();
-                    const prevTicketsCount = window.appState.villas.reduce((acc, v) => acc + (v.tickets || []).filter(t => t.status === 'open').length, 0);
-                    const prevPaidCount = window.appState.villas.filter(v => v.paymentStatus === 'pending_review').length;
-
-                    const cloudList = Object.keys(data)
-                        .filter(k => data[k] && !deleted.includes(k))
-                        .map((k, idx) => normalizeVilla(Object.assign({ id: k }, data[k]), idx));
-
-                    if (cloudList.length > 0 || window.appState.villas.length === 0) {
-                        window.appState.villas = cloudList;
-                        saveLocalVillas();
-                    }
-
-                    const newTicketsCount = window.appState.villas.reduce((acc, v) => acc + (v.tickets || []).filter(t => t.status === 'open').length, 0);
-                    const newPaidCount = window.appState.villas.filter(v => v.paymentStatus === 'pending_review').length;
-
-                    if (!silent && window.appState.role === 'admin') {
-                        if (newTicketsCount > prevTicketsCount) {
-                            sendPhoneNotification('شكوى / بلاغ صيانة جديد - Landy', 'قام أحد العملاء بإرسال بلاغ أو شكوى في فيلته.');
-                        }
-                        if (newPaidCount > prevPaidCount) {
-                            sendPhoneNotification('إشعار سداد جديد - Landy', 'قام عميل بتأكيد سداد اشتراك الصيانة الشهري.');
-                        }
-                    }
+                    window.appState.villas = mergeVillasWithCloud(data);
+                    saveLocalVillas();
+                    emitAdminRealtimeAlerts(window.appState.villas);
                     renderCurrentView();
                 }
             } catch (e) {
@@ -798,6 +938,9 @@
             window.appState.isGeneralClientOnboarding = false;
             persistActiveViewState();
             renderCurrentView();
+            if (role === 'admin') {
+                emitAdminRealtimeAlerts(window.appState.villas);
+            }
         }
 
         function goToAppHome() {
@@ -854,13 +997,14 @@
                 location,
                 phone,
                 monthlyFee: fee,
-                paymentStatus: 'unpaid'
+                paymentStatus: 'unpaid',
+                createdByClient: false
             }, window.appState.villas.length);
 
             window.appState.villas.unshift(newVilla);
             window.appState.selectedAdminVillaId = id;
             persistActiveViewState();
-            pushVillasToCloud();
+            pushVillaToCloud(newVilla);
             closeModal('add-villa-modal');
             e.target.reset();
             showToast(`تمت إضافة ${number} بنجاح ✓`);
@@ -1100,7 +1244,7 @@
             const v = window.appState.villas.find(item => item.id === villaId);
             if (!v || !v.visits[visitIdx]) return;
             v.visits[visitIdx].tasks[taskKey] = !v.visits[visitIdx].tasks[taskKey];
-            pushVillasToCloud();
+            pushVillaToCloud(v);
             renderAdminView();
         }
 
@@ -1108,7 +1252,7 @@
             const v = window.appState.villas.find(item => item.id === villaId);
             if (!v || !v.visits[visitIdx]) return;
             v.visits[visitIdx][field] = value;
-            pushVillasToCloud();
+            pushVillaToCloud(v);
             if (field === 'status') {
                 showToast(value === 'completed' ? 'تم اعتماد الزيارة كمكتملة ✓' : 'تم تحديث حالة الزيارة');
                 renderAdminView();
@@ -1138,7 +1282,7 @@
                             url: compressed,
                             caption: new Date().toLocaleDateString('ar-EG')
                         });
-                        pushVillasToCloud();
+                        pushVillaToCloud(v);
                         renderAdminView();
                         showToast('تم رفع صورة التوثيق بنجاح ✓');
                     };
@@ -1152,7 +1296,7 @@
             const v = window.appState.villas.find(item => item.id === villaId);
             if (!v || !v.visits[visitIdx]) return;
             v.visits[visitIdx].photos = v.visits[visitIdx].photos.filter(p => p.id !== photoId);
-            pushVillasToCloud();
+            pushVillaToCloud(v);
             renderAdminView();
             showToast('تم حذف الصورة');
         }
@@ -1161,7 +1305,7 @@
             const v = window.appState.villas.find(item => item.id === villaId);
             if (!v) return;
             v.paymentStatus = status;
-            pushVillasToCloud();
+            pushVillaToCloud(v);
             showToast(status === 'paid' ? 'تم تأكيد استلام السداد ✓' : 'تم تحديث حالة السداد');
             renderAdminView();
         }
@@ -1171,7 +1315,7 @@
             if (!v) return;
             const t = (v.tickets || []).find(item => item.id === ticketId);
             if (t) t.status = 'resolved';
-            pushVillasToCloud();
+            pushVillaToCloud(v);
             showToast('تم إغلاق البلاغ وحله ✓');
             renderAdminView();
         }
@@ -1264,11 +1408,15 @@
                     listEl.innerHTML = filtered.map(v => {
                         const selected = v.id === window.appState.selectedAdminVillaId;
                         const done = v.visits.filter(vis => vis.status === 'completed').length;
+                        const openT = (v.tickets || []).filter(t => t.status === 'open').length;
                         return `
                             <div onclick="selectAdminVilla('${v.id}')" class="cursor-pointer p-4 rounded-2xl border transition ${selected ? 'bg-landy-50 border-landy-600 shadow-xs' : 'bg-white border-slate-200 hover:border-landy-400'}">
                                 <div class="flex items-center justify-between gap-2">
                                     <div class="font-black text-sm text-slate-900">${v.number} — ${v.owner}</div>
-                                    <span class="text-[11px] font-black px-2 py-0.5 rounded-full ${done === 4 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">${done}/4</span>
+                                    <div class="flex items-center gap-1.5">
+                                        ${openT > 0 ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white">${openT} بلاغ</span>` : ''}
+                                        <span class="text-[11px] font-black px-2 py-0.5 rounded-full ${done === 4 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">${done}/4</span>
+                                    </div>
                                 </div>
                                 <div class="text-xs font-bold text-slate-500 mt-1">${v.location || 'بدون موقع'}</div>
                             </div>
@@ -1403,6 +1551,7 @@
                                     <div>
                                         <div class="text-sm font-black text-slate-900">${v.number} — ${v.owner}</div>
                                         <div class="text-xs font-bold text-slate-500 mt-0.5">الاشتراك: ${v.monthlyFee} ج.م • شهر ${v.billingMonth}</div>
+                                        ${v.paymentNotifiedAt ? `<div class="text-[11px] font-bold text-amber-700 mt-0.5">آخر إشعار دفع: ${v.paymentNotifiedAt}</div>` : ''}
                                     </div>
                                     <span class="text-xs font-black px-2.5 py-1 rounded-full ${isPaid ? 'bg-emerald-100 text-emerald-800' : isReview ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}">
                                         ${isPaid ? 'تم السداد ✓' : isReview ? 'بانتظار التأكيد' : 'لم يُسدد بعد'}
@@ -1473,7 +1622,8 @@
                     phone,
                     location,
                     monthlyFee: 1500,
-                    paymentStatus: 'unpaid'
+                    paymentStatus: 'unpaid',
+                    createdByClient: true
                 }, window.appState.villas.length);
                 window.appState.villas.push(existing);
             } else {
@@ -1481,6 +1631,7 @@
                 existing.owner = owner;
                 if (phone) existing.phone = phone;
                 if (location) existing.location = location;
+                existing.createdByClient = true;
             }
 
             registerOwnedClientVillaId(existing.id);
@@ -1489,7 +1640,8 @@
             window.appState.isGeneralClientOnboarding = false;
             syncClientBrowserUrl(existing.id, 0);
             persistActiveViewState();
-            pushVillasToCloud();
+            pushVillaToCloud(existing);
+            checkMonthlyClientBillingNotification(existing);
             showToast(`أهلاً بك يا ${existing.owner}! تم ربط ${existing.number} بنجاح ✓`);
             renderClientPortalView();
         }
@@ -1544,7 +1696,7 @@
             if (!v) return;
             v.paymentStatus = 'pending_review';
             v.paymentNotifiedAt = new Date().toLocaleString('ar-EG');
-            pushVillasToCloud();
+            pushVillaToCloud(v);
             showToast('تم إبلاغ الإدارة بالسداد بنجاح ✓');
             renderClientPortalView();
         }
@@ -1564,7 +1716,7 @@
                 createdAt: new Date().toLocaleString('ar-EG')
             });
             if (inp) inp.value = '';
-            pushVillasToCloud();
+            pushVillaToCloud(v);
             showToast('تم إرسال رسالتك/بلاغك للمهندس فوراً ✓');
             renderClientPortalView();
         }
@@ -1633,6 +1785,8 @@
                 refreshIcons();
                 return;
             }
+
+            checkMonthlyClientBillingNotification(activeVilla);
 
             const refreshedOwned = window.appState.villas.filter(v => getOwnedClientVillaIds().includes(v.id));
             const completedCount = activeVilla.visits.filter(vis => vis.status === 'completed').length;
@@ -1868,7 +2022,7 @@
             persistActiveViewState();
             renderCurrentView();
             syncFromCloud(true);
-            setInterval(() => syncFromCloud(false), 12000);
+            setInterval(() => syncFromCloud(false), 6000);
         }
 
         if (document.readyState === 'loading') {
