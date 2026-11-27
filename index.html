@@ -166,7 +166,7 @@
     </section>
 
     <!-- شريط تبديل الوضع: لوحة المهندس / معاينة كعميل / إعداد السحابة / تفعيل الإشعارات -->
-    <section class="bg-[#eef3ec] rounded-2xl p-3 border border-[#dce6d8] space-y-2.5">
+    <section id="engineer-toolbar" class="bg-[#eef3ec] rounded-2xl p-3 border border-[#dce6d8] space-y-2.5">
       <div class="grid grid-cols-2 gap-2.5">
         <button
           id="mode-engineer-btn"
@@ -263,6 +263,7 @@
       const cycleLabel = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       return {
         role: 'engineer', // 'engineer' | 'client'
+        clientLocked: false, // قفل الوضع على العميل فقط عند الدخول من رابط التسجيل
         currentView: 'dashboard', // 'dashboard' | 'villas' | 'subscriptions' | 'complaints' | 'client_register'
         history: ['dashboard'],
         activeClientVillaId: 'villa-demo-1',
@@ -355,6 +356,7 @@
         return {
           ...fallback,
           ...parsed,
+          clientLocked: Boolean(parsed.clientLocked),
           villas: Array.isArray(parsed.villas) ? parsed.villas : fallback.villas,
           complaints: Array.isArray(parsed.complaints) ? parsed.complaints : fallback.complaints,
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : fallback.notifications,
@@ -507,6 +509,7 @@
     }
 
     function switchRole(newRole) {
+      if (state.clientLocked && newRole === 'engineer') return;
       if (newRole !== 'engineer' && newRole !== 'client') return;
       state.role = newRole;
       if (newRole === 'client' && !state.activeClientVillaId && state.villas.length > 0) {
@@ -825,6 +828,9 @@
       if (fromClientRegister) {
         state.role = 'client';
         state.currentView = 'dashboard';
+        if (isClientLinkEntry()) {
+          state.clientLocked = true;
+        }
       }
 
       saveState();
@@ -876,14 +882,34 @@
 
     function clientLogout() {
       state.activeClientVillaId = '';
-      state.role = 'engineer';
-      navigateTo('client_register', true);
+      if (state.clientLocked || isClientLinkEntry()) {
+        state.clientLocked = true;
+        state.role = 'client';
+        state.history = ['client_register'];
+        navigateTo('client_register', false);
+      } else {
+        state.role = 'engineer';
+        navigateTo('client_register', true);
+      }
       showToast('تم تسجيل خروج العميل بنجاح', 'info');
+    }
+
+    function isClientLinkEntry() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        return (
+          params.get('register') === '1' ||
+          params.get('register') === 'client' ||
+          params.get('mode') === 'client'
+        );
+      } catch (_) {
+        return false;
+      }
     }
 
     function copyClientRegistrationLink() {
       const base = window.location.href.split('#')[0].split('?')[0];
-      const regLink = `${base}?register=client`;
+      const regLink = `${base}?register=1`;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(regLink)
           .then(() => showToast('تم نسخ رابط تسجيل العملاء بنجاح', 'success'))
@@ -1545,13 +1571,20 @@
       });
 
       // التحقق من رابط تسجيل العميل في العنوان إن وجد
-      try {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('register') === 'client') {
+      if (isClientLinkEntry()) {
+        state.clientLocked = true;
+        state.role = 'client';
+        const hasValidVilla = state.villas.some(v => v.id === state.activeClientVillaId);
+        if (!hasValidVilla) {
+          state.activeClientVillaId = '';
           state.currentView = 'client_register';
-          state.history = ['dashboard', 'client_register'];
+          state.history = ['client_register'];
+        } else {
+          state.currentView = 'dashboard';
+          state.history = ['dashboard'];
         }
-      } catch (_) {}
+        saveState();
+      }
 
       setupPwaManifestAndServiceWorker();
       checkFirstOfMonthAutoReminders();
@@ -1574,6 +1607,10 @@
       if (!main) return;
 
       if (state.role === 'client') {
+        if (state.currentView === 'client_register' || (state.clientLocked && !state.activeClientVillaId)) {
+          main.innerHTML = renderClientRegisterView();
+          return;
+        }
         main.innerHTML = renderClientView();
         return;
       }
@@ -1600,6 +1637,16 @@
     }
 
     function updateHeaderControls() {
+      const toolbar = document.getElementById('engineer-toolbar');
+      const isIsolatedClientMode = state.clientLocked || isClientLinkEntry();
+      if (toolbar) {
+        if (isIsolatedClientMode) {
+          toolbar.classList.add('hidden');
+        } else {
+          toolbar.classList.remove('hidden');
+        }
+      }
+
       const backBtn = document.getElementById('back-btn');
       if (backBtn) {
         const drawerOpen = !document.getElementById('notifications-drawer')?.classList.contains('hidden');
@@ -2083,6 +2130,7 @@
      * صفحة تسجيل عميل جديد / مشاركة رابط التسجيل
      */
     function renderClientRegisterView() {
+      const isIsolatedClientMode = state.clientLocked || isClientLinkEntry();
       return `
         <section class="bg-white rounded-2xl p-5 card-shadow border border-gray-100 space-y-4 fade-in">
           <div class="flex items-center justify-between gap-2 flex-wrap border-b border-gray-100 pb-3">
@@ -2090,13 +2138,15 @@
               <h1 class="text-base sm:text-lg font-extrabold text-gray-900">تسجيل عميل وفيلا جديدة في Landy for Landscape</h1>
               <p class="text-xs text-gray-500 font-semibold">سجّل بيانات العميل والفيلا لمتابعة الزيارات والصور والبلاغات</p>
             </div>
-            <button
-              type="button"
-              onclick="copyClientRegistrationLink()"
-              class="btn-press bg-brand-soft hover:bg-[#d8ebd2] text-brand-dark border border-brand-border px-3 py-2 rounded-xl text-xs font-extrabold"
-            >
-              🔗 نسخ رابط التسجيل
-            </button>
+            ${!isIsolatedClientMode ? `
+              <button
+                type="button"
+                onclick="copyClientRegistrationLink()"
+                class="btn-press bg-brand-soft hover:bg-[#d8ebd2] text-brand-dark border border-brand-border px-3 py-2 rounded-xl text-xs font-extrabold"
+              >
+                🔗 نسخ رابط التسجيل
+              </button>
+            ` : ''}
           </div>
 
           <form onsubmit="submitAddVilla(event, true)" class="space-y-3">
@@ -2129,6 +2179,15 @@
               إتمام التسجيل والدخول لحساب العميل
             </button>
           </form>
+
+          <button
+            type="button"
+            onclick="handleInstallAppClick()"
+            class="btn-press w-full py-2.5 px-4 rounded-xl bg-brand-soft hover:bg-[#d8ebd2] text-brand-dark border border-brand-border text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2"
+          >
+            <span>📱</span>
+            <span>تحميل التطبيق على الهاتف</span>
+          </button>
         </section>
       `;
     }
