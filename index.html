@@ -48,8 +48,12 @@
     <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-2xs no-print">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3">
-                    <div class="landy-logo-slot" data-size="md"></div>
+                <div class="flex items-center gap-2 sm:gap-3">
+                    <button type="button" id="btn-nav-back" onclick="navigateBackInApp()" title="رجوع للصفحة السابقة" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-landy-50 hover:text-landy-700 border border-slate-200 text-slate-800 text-xs font-extrabold transition shadow-2xs">
+                        <i data-lucide="arrow-right" class="w-4 h-4 text-landy-700"></i>
+                        <span>رجوع</span>
+                    </button>
+                    <button type="button" onclick="goToAppHome()" title="العودة للصفحة الرئيسية" class="landy-logo-slot cursor-pointer focus:outline-none hover:opacity-90 transition" data-size="md"></button>
                     <div class="hidden md:flex flex-col">
                         <span class="text-xs font-extrabold text-slate-500">منظومة إدارة وصيانة الحدائق</span>
                         <div class="mt-0.5">
@@ -407,6 +411,8 @@
 
         const visitPhotosCache = {};
         const inFlightPhotoFetches = {};
+        const navigationHistoryStack = [];
+        let isRestoringHistoryState = false;
 
         const STANDARD_TASKS = [
             "قص وتهذيب النجيل الطبيعي وتحديد الحواف",
@@ -1115,6 +1121,7 @@
         // 5. لوحة المهندس الكاملة (ADMIN DASHBOARD)
         // =========================================================
         window.setAdminTab = function(tabName) {
+            recordNavigationSnapshot();
             window.appState.adminTab = tabName;
             ['villas', 'billing', 'tickets'].forEach(t => {
                 const btn = document.getElementById(`tab-admin-${t}`);
@@ -1130,12 +1137,14 @@
         };
 
         window.selectAdminVilla = function(villaId) {
+            recordNavigationSnapshot();
             window.appState.selectedAdminVillaId = villaId;
             window.appState.selectedAdminVisitIdx = 0;
             renderAdminView();
         };
 
         window.selectAdminVisit = function(visitIdx) {
+            recordNavigationSnapshot();
             window.appState.selectedAdminVisitIdx = visitIdx;
             renderAdminView();
         };
@@ -1891,8 +1900,104 @@
                 showToast("هذا الرابط مخصص للعميل فقط", "warning");
                 return;
             }
+            recordNavigationSnapshot();
             window.appState.role = newRole;
             applyUIMode();
+        };
+
+        function getCurrentNavigationSnapshot() {
+            return {
+                role: window.appState.role,
+                adminTab: window.appState.adminTab,
+                selectedAdminVillaId: window.appState.selectedAdminVillaId,
+                selectedAdminVisitIdx: window.appState.selectedAdminVisitIdx,
+                selectedClientVillaId: window.appState.selectedClientVillaId,
+                selectedClientVisitIdx: window.appState.selectedClientVisitIdx,
+                isGeneralClientOnboarding: window.appState.isGeneralClientOnboarding
+            };
+        }
+
+        function recordNavigationSnapshot() {
+            if (isRestoringHistoryState) return;
+            const snap = getCurrentNavigationSnapshot();
+            const last = navigationHistoryStack[navigationHistoryStack.length - 1];
+            if (!last || JSON.stringify(last) !== JSON.stringify(snap)) {
+                navigationHistoryStack.push(snap);
+                if (navigationHistoryStack.length > 25) navigationHistoryStack.shift();
+            }
+            updateBackButtonVisibility();
+        }
+
+        function updateBackButtonVisibility() {
+            const backBtn = document.getElementById('btn-nav-back');
+            if (!backBtn) return;
+            backBtn.classList.remove('hidden');
+            backBtn.classList.add('inline-flex');
+        }
+
+        window.navigateBackInApp = function() {
+            if (!navigationHistoryStack.length) {
+                goToAppHome();
+                return;
+            }
+            const prev = navigationHistoryStack.pop();
+            isRestoringHistoryState = true;
+            try {
+                window.appState.role = prev.role;
+                window.appState.adminTab = prev.adminTab;
+                window.appState.selectedAdminVillaId = prev.selectedAdminVillaId;
+                window.appState.selectedAdminVisitIdx = prev.selectedAdminVisitIdx;
+                window.appState.selectedClientVillaId = prev.selectedClientVillaId;
+                window.appState.selectedClientVisitIdx = prev.selectedClientVisitIdx;
+                window.appState.isGeneralClientOnboarding = prev.isGeneralClientOnboarding;
+
+                ['villas', 'billing', 'tickets'].forEach(t => {
+                    const btn = document.getElementById(`tab-admin-${t}`);
+                    const panel = document.getElementById(`admin-tab-content-${t}`);
+                    if (btn) {
+                        btn.className = t === prev.adminTab
+                            ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-landy-700 text-white transition flex items-center gap-2"
+                            : "px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold text-slate-600 hover:bg-slate-100 transition flex items-center gap-2";
+                    }
+                    if (panel) panel.classList.toggle('hidden', t !== prev.adminTab);
+                });
+
+                applyUIMode();
+            } finally {
+                isRestoringHistoryState = false;
+                updateBackButtonVisibility();
+            }
+        };
+
+        window.goToAppHome = function() {
+            ['cloud-setup-modal', 'reset-demo-modal', 'delete-villa-modal', 'subscribed-villas-modal', 'add-villa-modal', 'logo-settings-modal', 'pwa-guide-modal', 'photo-lightbox-modal'].forEach(id => closeModal(id));
+            recordNavigationSnapshot();
+            if (window.appState.role === 'client') {
+                const savedProfile = getSavedClientProfile();
+                if (savedProfile?.villaId) {
+                    window.appState.lockedVillaCode = savedProfile.villaId;
+                    window.appState.selectedClientVillaId = savedProfile.villaId;
+                    window.appState.isGeneralClientOnboarding = false;
+                }
+                window.appState.selectedClientVisitIdx = 0;
+                renderClientView();
+            } else {
+                window.appState.role = 'admin';
+                window.appState.adminTab = 'villas';
+                window.appState.selectedAdminVisitIdx = 0;
+                ['villas', 'billing', 'tickets'].forEach(t => {
+                    const btn = document.getElementById(`tab-admin-${t}`);
+                    const panel = document.getElementById(`admin-tab-content-${t}`);
+                    if (btn) {
+                        btn.className = t === 'villas'
+                            ? "px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-landy-700 text-white transition flex items-center gap-2"
+                            : "px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold text-slate-600 hover:bg-slate-100 transition flex items-center gap-2";
+                    }
+                    if (panel) panel.classList.toggle('hidden', t !== 'villas');
+                });
+                applyUIMode();
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         };
 
         window.applyUIMode = function() {
@@ -1933,12 +2038,14 @@
         // 7. بوابة العميل التفاعلية + تسجيل العميل الذاتي
         // =========================================================
         window.selectClientVilla = function(villaId) {
+            recordNavigationSnapshot();
             window.appState.selectedClientVillaId = villaId;
             window.appState.selectedClientVisitIdx = 0;
             renderClientView();
         };
 
         window.selectClientVisit = function(visitIdx) {
+            recordNavigationSnapshot();
             window.appState.selectedClientVisitIdx = visitIdx;
             renderClientView();
         };
@@ -2086,6 +2193,7 @@
         };
 
         window.resetClientDeviceSession = function() {
+            recordNavigationSnapshot();
             try { localStorage.removeItem(CLIENT_SESSION_KEY); } catch (e) {}
             window.appState.lockedVillaCode = null;
             window.appState.isGeneralClientOnboarding = true;
