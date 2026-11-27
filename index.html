@@ -56,17 +56,21 @@
                     <button type="button" onclick="goToAppHome()" title="العودة للصفحة الرئيسية" class="landy-logo-slot cursor-pointer focus:outline-none hover:opacity-90 transition" data-size="md"></button>
                     <div class="hidden md:flex flex-col">
                         <span class="text-xs font-extrabold text-slate-500">منظومة إدارة وصيانة الحدائق</span>
-                        <div class="mt-0.5">
+                        <div class="mt-0.5 flex items-center gap-2">
                             <span id="sync-status-pill" class="inline-flex items-center gap-1.5 text-[11px] font-extrabold bg-landy-50 text-landy-700 border border-landy-200 px-2.5 py-0.5 rounded-full transition-colors">
                                 <span id="sync-status-dot" class="w-2 h-2 rounded-full bg-landy-600"></span>
                                 <span id="sync-status-text">متصل لحظياً</span>
                             </span>
+                            <button type="button" onclick="syncFromCloud(false)" class="text-[11px] font-extrabold text-landy-700 hover:underline">تحديث الآن</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- أزرار الجوال السريعة -->
                 <div class="flex items-center gap-1.5 sm:hidden">
+                    <button type="button" onclick="syncFromCloud(false)" title="مزامنة فورية" class="p-2 rounded-xl bg-landy-50 text-landy-700 border border-landy-200 hover:bg-landy-100 transition">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    </button>
                     <button type="button" onclick="requestPhoneNotificationPermission()" title="تفعيل إشعارات الهاتف" class="btn-enable-notifs p-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition">
                         <i data-lucide="bell" class="w-4 h-4"></i>
                     </button>
@@ -96,6 +100,10 @@
                 <button type="button" id="btn-role-client" onclick="switchRole('client')" class="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-extrabold transition text-slate-600 hover:text-slate-900">
                     <i data-lucide="eye" class="w-4 h-4"></i>
                     <span>معاينة كعميل</span>
+                </button>
+                <button type="button" onclick="syncFromCloud(false)" title="مزامنة البيانات من السحابة الآن" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black bg-landy-50 text-landy-800 border border-landy-200 hover:bg-landy-100 transition shadow-2xs">
+                    <i data-lucide="refresh-cw" class="w-4 h-4 text-landy-700"></i>
+                    <span>مزامنة</span>
                 </button>
                 <button type="button" onclick="requestPhoneNotificationPermission()" title="تفعيل إشعارات الهاتف الفورية" class="btn-enable-notifs flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition shadow-2xs">
                     <i data-lucide="bell-ring" class="w-4 h-4 text-amber-600"></i>
@@ -129,6 +137,7 @@
                 <button type="button" onclick="setAdminTab('billing')" id="tab-admin-billing" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold text-slate-600 hover:bg-slate-100 transition flex items-center gap-2">
                     <i data-lucide="wallet" class="w-4 h-4"></i>
                     <span>الاشتراكات والتحصيل</span>
+                    <span id="badge-pending-payments" class="hidden bg-amber-600 text-white text-[10px] px-1.5 py-0.5 rounded-full">0</span>
                 </button>
                 <button type="button" onclick="setAdminTab('tickets')" id="tab-admin-tickets" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-extrabold text-slate-600 hover:bg-slate-100 transition flex items-center gap-2">
                     <i data-lucide="bell-ring" class="w-4 h-4"></i>
@@ -437,7 +446,7 @@
             const list = getSeenAlertKeys();
             if (!list.includes(key)) {
                 list.push(key);
-                if (list.length > 250) list.shift();
+                if (list.length > 300) list.shift();
                 localStorage.setItem(NOTIFIED_EVENTS_KEY, JSON.stringify(list));
             }
         }
@@ -565,6 +574,12 @@
         function normalizeVilla(v, idx = 0) {
             const id = v.id || ('villa-' + (idx + 1));
             const visits = Array.isArray(v.visits) && v.visits.length === 4 ? v.visits : createDefaultVisits();
+            let ticketsArr = [];
+            if (Array.isArray(v.tickets)) {
+                ticketsArr = v.tickets.filter(Boolean);
+            } else if (v.tickets && typeof v.tickets === 'object') {
+                ticketsArr = Object.keys(v.tickets).map(tkId => Object.assign({ id: tkId }, v.tickets[tkId])).filter(Boolean);
+            }
             return {
                 id,
                 number: v.number || ('فيلا ' + (idx + 1)),
@@ -592,7 +607,7 @@
                     }, vis.tasks || {}),
                     photos: Array.isArray(vis.photos) ? vis.photos : []
                 })),
-                tickets: Array.isArray(v.tickets) ? v.tickets : []
+                tickets: ticketsArr
             };
         }
 
@@ -671,7 +686,7 @@
             setTimeout(() => {
                 el.style.opacity = '0';
                 setTimeout(() => el.remove(), 300);
-            }, 3200);
+            }, 3500);
         }
 
         function playAlertBeep() {
@@ -683,7 +698,7 @@
                 osc.type = 'sine';
                 osc.frequency.setValueAtTime(740, ctx.currentTime);
                 osc.frequency.exponentialRampToValueAtTime(980, ctx.currentTime + 0.14);
-                gain.gain.setValueAtTime(0.12, ctx.currentTime);
+                gain.gain.setValueAtTime(0.14, ctx.currentTime);
                 gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
                 osc.connect(gain);
                 gain.connect(ctx.destination);
@@ -720,10 +735,22 @@
                 markAlertKeySeen(uniqueKey);
             }
             playAlertBeep();
-            showToast(`${title}: ${body}`);
+            showToast(`${title}: ${body}`, 'warn');
             if ('Notification' in window && Notification.permission === 'granted') {
                 try {
-                    new Notification(title, { body, dir: 'rtl', lang: 'ar' });
+                    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+                        navigator.serviceWorker.ready.then(reg => {
+                            if (reg && typeof reg.showNotification === 'function') {
+                                reg.showNotification(title, { body, dir: 'rtl', lang: 'ar' });
+                            } else {
+                                new Notification(title, { body, dir: 'rtl', lang: 'ar' });
+                            }
+                        }).catch(() => {
+                            new Notification(title, { body, dir: 'rtl', lang: 'ar' });
+                        });
+                    } else {
+                        new Notification(title, { body, dir: 'rtl', lang: 'ar' });
+                    }
                 } catch (e) {}
             }
         }
@@ -796,6 +823,21 @@
             }
         }
 
+        function extractVillasObjectFromCloudRoot(rawRoot) {
+            if (!rawRoot || typeof rawRoot !== 'object') return null;
+            if (rawRoot.villas && typeof rawRoot.villas === 'object') {
+                return rawRoot.villas;
+            }
+            const candidateObj = {};
+            Object.keys(rawRoot).forEach(k => {
+                const item = rawRoot[k];
+                if (item && typeof item === 'object' && (item.number || item.owner || item.visits || item.tickets || item.paymentStatus)) {
+                    candidateObj[k] = item;
+                }
+            });
+            return Object.keys(candidateObj).length > 0 ? candidateObj : null;
+        }
+
         function mergeVillasWithCloud(cloudData) {
             const deleted = new Set(getDeletedVillaIds());
             const mergedMap = new Map();
@@ -807,13 +849,20 @@
             });
 
             if (cloudData && typeof cloudData === 'object') {
-                Object.keys(cloudData).forEach((k, idx) => {
-                    if (!cloudData[k] || deleted.has(k)) return;
-                    const cloudVilla = normalizeVilla(Object.assign({ id: k }, cloudData[k]), idx);
-                    const localVilla = mergedMap.get(k);
+                const entries = Array.isArray(cloudData)
+                    ? cloudData.map((val, idx) => [val && val.id ? val.id : ('villa-' + idx), val])
+                    : Object.keys(cloudData).map(k => [k, cloudData[k]]);
+
+                entries.forEach(([k, rawVilla], idx) => {
+                    if (!rawVilla || typeof rawVilla !== 'object') return;
+                    const resolvedId = rawVilla.id || k;
+                    if (!resolvedId || deleted.has(resolvedId)) return;
+
+                    const cloudVilla = normalizeVilla(Object.assign({ id: resolvedId }, rawVilla), idx);
+                    const localVilla = mergedMap.get(resolvedId);
 
                     if (!localVilla) {
-                        mergedMap.set(k, cloudVilla);
+                        mergedMap.set(resolvedId, cloudVilla);
                     } else {
                         const combinedTicketsMap = new Map();
                         (localVilla.tickets || []).forEach(t => { if (t && t.id) combinedTicketsMap.set(t.id, t); });
@@ -846,13 +895,14 @@
                             ? localVilla.paymentStatus
                             : cloudVilla.paymentStatus;
 
-                        mergedMap.set(k, Object.assign({}, cloudVilla, {
-                            owner: localVilla.owner || cloudVilla.owner,
-                            number: localVilla.number || cloudVilla.number,
-                            location: localVilla.location || cloudVilla.location,
-                            phone: localVilla.phone || cloudVilla.phone,
+                        mergedMap.set(resolvedId, Object.assign({}, cloudVilla, {
+                            owner: cloudVilla.owner || localVilla.owner,
+                            number: cloudVilla.number || localVilla.number,
+                            location: cloudVilla.location || localVilla.location,
+                            phone: cloudVilla.phone || localVilla.phone,
+                            createdByClient: Boolean(cloudVilla.createdByClient || localVilla.createdByClient),
                             paymentStatus: chosenPaymentStatus,
-                            paymentNotifiedAt: localVilla.paymentNotifiedAt || cloudVilla.paymentNotifiedAt || '',
+                            paymentNotifiedAt: cloudVilla.paymentNotifiedAt || localVilla.paymentNotifiedAt || '',
                             tickets: mergedTickets,
                             visits: mergedVisits
                         }));
@@ -877,7 +927,7 @@
                     sendPhoneNotification(
                         `إشعار سداد جديد - ${v.number}`,
                         `أبلغ العميل (${v.owner}) بالسداد وبانتظار مراجعتك وتأكيدك.`,
-                        `pay-review-${v.id}-${v.billingMonth}-${v.paymentNotifiedAt || 'now'}`
+                        `pay-review-${v.id}-${v.billingMonth}-${v.paymentNotifiedAt || 'pending'}`
                     );
                 }
                 (v.tickets || []).forEach(t => {
@@ -896,18 +946,30 @@
             const dbUrl = getCloudDbUrl();
             if (!dbUrl) return;
             try {
-                const res = await fetch(`${dbUrl}/villas.json?t=${Date.now()}`);
-                if (!res.ok) return;
-                const data = await res.json();
+                let res = await fetch(`${dbUrl}/villas.json?t=${Date.now()}`, { cache: 'no-store' });
+                let data = res.ok ? await res.json() : null;
+
+                if (!data) {
+                    const rootRes = await fetch(`${dbUrl}/.json?t=${Date.now()}`, { cache: 'no-store' });
+                    if (rootRes.ok) {
+                        const rootJson = await rootRes.json();
+                        data = extractVillasObjectFromCloudRoot(rootJson);
+                    }
+                }
+
                 updateSyncBadge(true, 'متصل لحظياً');
                 if (data && typeof data === 'object') {
                     window.appState.villas = mergeVillasWithCloud(data);
                     saveLocalVillas();
                     emitAdminRealtimeAlerts(window.appState.villas);
                     renderCurrentView();
+                    if (!silent) showToast('تم تحديث البيانات من السحابة ✓');
+                } else if (!silent) {
+                    showToast('تمت المزامنة (لا توجد فيلات إضافية على السحابة)');
                 }
             } catch (e) {
                 updateSyncBadge(false, 'حفظ محلي');
+                if (!silent) showToast('تعذر الاتصال بالسحابة حالياً، يعرض البيانات المحلية', 'warn');
             }
         }
 
@@ -939,6 +1001,7 @@
             persistActiveViewState();
             renderCurrentView();
             if (role === 'admin') {
+                syncFromCloud(true);
                 emitAdminRealtimeAlerts(window.appState.villas);
             }
         }
@@ -1119,7 +1182,7 @@
             if (appVal) localStorage.setItem(PUBLIC_APP_URL_KEY, appVal);
             closeModal('cloud-setup-modal');
             showToast('تم حفظ إعدادات الربط السحابي ✓');
-            syncFromCloud(true);
+            syncFromCloud(false);
         }
 
         async function testCloudDatabaseConnection() {
@@ -1326,12 +1389,19 @@
             const totalCompletedVisits = villas.reduce((acc, v) => acc + v.visits.filter(vis => vis.status === 'completed').length, 0);
             const totalTargetVisits = totalVillas * 4;
             const paidVillas = villas.filter(v => v.paymentStatus === 'paid').length;
+            const pendingPayments = villas.filter(v => v.paymentStatus === 'pending_review').length;
             const openTickets = villas.reduce((acc, v) => acc + (v.tickets || []).filter(t => t.status === 'open').length, 0);
 
             const badgeTickets = document.getElementById('badge-open-tickets');
             if (badgeTickets) {
                 badgeTickets.textContent = openTickets;
                 badgeTickets.classList.toggle('hidden', openTickets === 0);
+            }
+
+            const badgePayments = document.getElementById('badge-pending-payments');
+            if (badgePayments) {
+                badgePayments.textContent = pendingPayments;
+                badgePayments.classList.toggle('hidden', pendingPayments === 0);
             }
 
             const tabLabel = document.getElementById('admin-villas-tab-label');
@@ -1350,11 +1420,11 @@
                         <div class="text-2xl font-black text-landy-700 mt-1">${totalCompletedVisits} / ${totalTargetVisits}</div>
                         <div class="text-[11px] font-bold text-slate-400 mt-0.5">خطة الشهر الحالي</div>
                     </div>
-                    <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+                    <button type="button" onclick="setAdminTab('billing')" class="text-right bg-white p-4 rounded-2xl border border-slate-200 hover:border-emerald-500 shadow-2xs transition">
                         <div class="text-xs font-extrabold text-slate-500">الاشتراكات المسددة</div>
                         <div class="text-2xl font-black text-emerald-700 mt-1">${paidVillas} / ${totalVillas}</div>
-                        <div class="text-[11px] font-bold text-slate-400 mt-0.5">حالة التحصيل</div>
-                    </div>
+                        <div class="text-[11px] font-bold ${pendingPayments > 0 ? 'text-amber-700' : 'text-slate-400'} mt-0.5">${pendingPayments > 0 ? pendingPayments + ' بلاغ دفع للمراجعة' : 'حالة التحصيل'}</div>
+                    </button>
                     <button type="button" onclick="setAdminTab('tickets')" class="text-right bg-white p-4 rounded-2xl border border-slate-200 hover:border-rose-400 shadow-2xs transition">
                         <div class="text-xs font-extrabold text-slate-500">بلاغات وشكاوى مفتوحة</div>
                         <div class="text-2xl font-black ${openTickets > 0 ? 'text-rose-600' : 'text-slate-900'} mt-1">${openTickets}</div>
@@ -1409,11 +1479,15 @@
                         const selected = v.id === window.appState.selectedAdminVillaId;
                         const done = v.visits.filter(vis => vis.status === 'completed').length;
                         const openT = (v.tickets || []).filter(t => t.status === 'open').length;
+                        const payBadge = v.paymentStatus === 'pending_review'
+                            ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white">دفع جديد</span>`
+                            : '';
                         return `
                             <div onclick="selectAdminVilla('${v.id}')" class="cursor-pointer p-4 rounded-2xl border transition ${selected ? 'bg-landy-50 border-landy-600 shadow-xs' : 'bg-white border-slate-200 hover:border-landy-400'}">
                                 <div class="flex items-center justify-between gap-2">
                                     <div class="font-black text-sm text-slate-900">${v.number} — ${v.owner}</div>
                                     <div class="flex items-center gap-1.5">
+                                        ${payBadge}
                                         ${openT > 0 ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-600 text-white">${openT} بلاغ</span>` : ''}
                                         <span class="text-[11px] font-black px-2 py-0.5 rounded-full ${done === 4 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}">${done}/4</span>
                                     </div>
@@ -1546,7 +1620,7 @@
                         const isPaid = v.paymentStatus === 'paid';
                         const isReview = v.paymentStatus === 'pending_review';
                         return `
-                            <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col justify-between gap-3">
+                            <div class="bg-white p-4 rounded-2xl border ${isReview ? 'border-amber-400 bg-amber-50/20' : 'border-slate-200'} shadow-2xs flex flex-col justify-between gap-3">
                                 <div class="flex items-start justify-between">
                                     <div>
                                         <div class="text-sm font-black text-slate-900">${v.number} — ${v.owner}</div>
@@ -1582,10 +1656,10 @@
             box.innerHTML = `
                 <div class="space-y-3">
                     ${allTickets.map(({ villa, ticket }) => `
-                        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                        <div class="bg-white p-4 rounded-2xl border ${ticket.status === 'open' ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'} shadow-2xs flex flex-wrap items-center justify-between gap-3">
                             <div class="space-y-1">
                                 <div class="text-sm font-black text-slate-900">${villa.number} — ${villa.owner}</div>
-                                <div class="text-xs font-bold text-slate-700">${ticket.message}</div>
+                                <div class="text-xs sm:text-sm font-bold text-slate-800">${ticket.message}</div>
                                 <div class="text-[11px] font-bold text-slate-400">${ticket.createdAt || ''}</div>
                             </div>
                             <div>
@@ -2022,7 +2096,10 @@
             persistActiveViewState();
             renderCurrentView();
             syncFromCloud(true);
-            setInterval(() => syncFromCloud(false), 6000);
+            setInterval(() => syncFromCloud(true), 5000);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) syncFromCloud(true);
+            });
         }
 
         if (document.readyState === 'loading') {
