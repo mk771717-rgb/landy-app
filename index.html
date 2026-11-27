@@ -403,6 +403,8 @@
         const CACHE_VILLAS_KEY = 'landy_cache_villas_lite_v3';
         const CACHE_DELETED_VILLAS_KEY = 'landy_deleted_villa_ids_v1';
         const CLIENT_EVICTED_MSG_KEY = 'landy_client_evicted_notice_v1';
+        const CLIENT_LOGGED_OUT_KEY = 'landy_client_logged_out_v1';
+        const CLIENT_EXITED_VILLAS_KEY = 'landy_client_exited_villas_v1';
         const CACHE_LOGO_KEY = 'landy_cache_brand_logo_v3';
         const CLIENT_SESSION_KEY = 'landy_registered_client_v1';
         const CLIENT_OWNED_VILLAS_KEY = 'landy_client_owned_villas_v1';
@@ -467,7 +469,8 @@
                     selectedClientVillaId: window.appState.selectedClientVillaId || null,
                     selectedClientVisitIdx: Number(window.appState.selectedClientVisitIdx) || 0,
                     lockedVillaCode: window.appState.lockedVillaCode || null,
-                    isGeneralClientOnboarding: Boolean(window.appState.isGeneralClientOnboarding)
+                    isGeneralClientOnboarding: Boolean(window.appState.isGeneralClientOnboarding),
+                    clientLoggedOut: Boolean(window.appState.clientLoggedOut)
                 };
                 const serialized = JSON.stringify(stateToSave);
                 sessionStorage.setItem(VIEW_STATE_KEY, serialized);
@@ -507,49 +510,136 @@
             } catch (e) {}
         }
 
-        const DEFAULT_CLOUD_DB_URL = 'https://landy-for-landscape-default-rtdb.europe-west1.firebasedatabase.app';
-        const DEFAULT_PUBLIC_APP_URL = 'https://mk771717-rgb.github.io/landy-app/';
-
-        function getCloudDbUrl() {
-            const saved = localStorage.getItem(CLOUD_DB_URL_KEY);
-            if (!saved || saved.trim() === '' || saved.trim() === 'disabled') {
-                return DEFAULT_CLOUD_DB_URL;
+        function getClientExitedVillaIds() {
+            try {
+                const raw = localStorage.getItem(CLIENT_EXITED_VILLAS_KEY) || sessionStorage.getItem(CLIENT_EXITED_VILLAS_KEY);
+                const arr = raw ? JSON.parse(raw) : [];
+                return Array.isArray(arr) ? arr.filter(Boolean) : [];
+            } catch (e) {
+                return [];
             }
-            return saved.trim().replace(/\/+$/, '');
         }
 
-        function getPublicAppUrl() {
-            const saved = localStorage.getItem(PUBLIC_APP_URL_KEY);
-            if (saved && saved.trim()) return saved.trim().replace(/\/+$/, '') + '/';
-            return DEFAULT_PUBLIC_APP_URL;
+        function markClientExitedVillaIds(ids = []) {
+            const current = new Set(getClientExitedVillaIds());
+            (Array.isArray(ids) ? ids : []).forEach(id => {
+                if (id) current.add(id);
+            });
+            const serialized = JSON.stringify(Array.from(current));
+            try {
+                localStorage.setItem(CLIENT_EXITED_VILLAS_KEY, serialized);
+                sessionStorage.setItem(CLIENT_EXITED_VILLAS_KEY, serialized);
+            } catch (e) {}
         }
 
-        function renderBrandLogos() {
-            const customLogo = localStorage.getItem(CACHE_LOGO_KEY);
-            document.querySelectorAll('.landy-logo-slot').forEach(slot => {
-                const size = slot.getAttribute('data-size') || 'md';
-                if (customLogo) {
-                    const imgClass = size === 'lg' ? 'h-16 w-auto object-contain' : 'h-10 w-auto object-contain';
-                    slot.innerHTML = `<img src="${customLogo}" alt="Landy for Landscape" class="${imgClass}">`;
+        function clearClientExitedVillaId(villaId) {
+            if (!villaId) return;
+            const remaining = getClientExitedVillaIds().filter(id => id !== villaId);
+            const serialized = JSON.stringify(remaining);
+            try {
+                localStorage.setItem(CLIENT_EXITED_VILLAS_KEY, serialized);
+                sessionStorage.setItem(CLIENT_EXITED_VILLAS_KEY, serialized);
+            } catch (e) {}
+        }
+
+        function isClientExplicitlyLoggedOut() {
+            if (window.appState.clientLoggedOut) return true;
+            try {
+                return localStorage.getItem(CLIENT_LOGGED_OUT_KEY) === '1' || sessionStorage.getItem(CLIENT_LOGGED_OUT_KEY) === '1';
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function setClientLoggedOutFlag(flag) {
+            window.appState.clientLoggedOut = Boolean(flag);
+            try {
+                if (flag) {
+                    localStorage.setItem(CLIENT_LOGGED_OUT_KEY, '1');
+                    sessionStorage.setItem(CLIENT_LOGGED_OUT_KEY, '1');
                 } else {
-                    const svgSize = size === 'lg' ? 'w-12 h-12' : 'w-9 h-9';
-                    const titleSize = size === 'lg' ? 'text-2xl' : 'text-lg';
-                    slot.innerHTML = `
-                        <div class="inline-flex items-center gap-2 select-none" dir="ltr">
-                            <svg viewBox="0 0 64 64" class="${svgSize} shrink-0" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M12 14V50H46L41 44H18V20L12 14Z" stroke="#3B6E11" stroke-width="3.5" stroke-linejoin="round"/>
-                                <path d="M22 36C27 31 33 27 39 20" stroke="#3B6E11" stroke-width="3" stroke-linecap="round"/>
-                                <path d="M35 20C33 14 38 9 43 8C45 13 42 19 35 20Z" stroke="#3B6E11" stroke-width="2.6" fill="#e2f1d3"/>
-                                <path d="M40 22C45 18 51 19 54 23C50 27 44 27 40 22Z" stroke="#3B6E11" stroke-width="2.6" fill="#c7e3ab"/>
-                                <path d="M27 33C32 30 38 31 41 35C37 38 31 38 27 33Z" stroke="#3B6E11" stroke-width="2.5" fill="#e2f1d3"/>
-                            </svg>
-                            <div class="text-left leading-none">
-                                <span class="${titleSize} font-black tracking-tight text-landy-700">landy</span>
-                                <span class="text-xs sm:text-sm font-bold text-landy-600 ml-1">for landscape</span>
-                            </div>
-                        </div>
-                    `;
+                    localStorage.removeItem(CLIENT_LOGGED_OUT_KEY);
+                    sessionStorage.removeItem(CLIENT_LOGGED_OUT_KEY);
                 }
+            } catch (e) {}
+        }
+
+        function handleClientEvictionIfRemoved(cloudVillasData, cloudDeletedIds = []) {
+            const ownedIds = getOwnedClientVillaIds();
+            if (!ownedIds.length) return false;
+            const deletedSet = new Set([...getDeletedVillaIds(), ...cloudDeletedIds]);
+            const cloudIds = new Set(
+                cloudVillasData && typeof cloudVillasData === 'object'
+                    ? Object.keys(cloudVillasData).map(k => (cloudVillasData[k] && cloudVillasData[k].id) || k)
+                    : []
+            );
+
+            const evictedIds = ownedIds.filter(id => {
+                if (deletedSet.has(id)) return true;
+                if (cloudVillasData && !cloudIds.has(id)) return true;
+                return false;
+            });
+
+            if (!evictedIds.length) return false;
+
+            const remainingOwned = ownedIds.filter(id => !evictedIds.includes(id));
+            localStorage.setItem(CLIENT_OWNED_VILLAS_KEY, JSON.stringify(remainingOwned));
+            if (remainingOwned.length > 0) {
+                localStorage.setItem(CLIENT_SESSION_KEY, remainingOwned[0]);
+                if (evictedIds.includes(window.appState.selectedClientVillaId)) {
+                    window.appState.selectedClientVillaId = remainingOwned[0];
+                }
+            } else {
+                localStorage.removeItem(CLIENT_SESSION_KEY);
+                if (evictedIds.includes(window.appState.selectedClientVillaId)) {
+                    window.appState.selectedClientVillaId = null;
+                    window.appState.lockedVillaCode = null;
+                }
+            }
+
+            const notice = 'تم إخراج فيلتك من قائمة الصيانة بواسطة الإدارة. يمكنك تسجيل بياناتك مرة أخرى إذا لزم الأمر.';
+            window.appState.clientEvictedMessage = notice;
+            try { sessionStorage.setItem(CLIENT_EVICTED_MSG_KEY, notice); } catch (e) {}
+            persistActiveViewState();
+            return true;
+        }
+
+        function emitAdminRealtimeAlerts(villas) {
+            if (!Array.isArray(villas) || window.appState.role !== 'admin') return;
+            villas.forEach(v => {
+                if (!v || !v.id) return;
+                if (v.createdByClient) {
+                    const regKey = `client-reg-${v.id}`;
+                    if (!getSeenAlertKeys().includes(regKey)) {
+                        sendPhoneNotification(
+                            `تسجيل عميل جديد — ${v.number}`,
+                            `قام العميل (${v.owner}) بتسجيل بيانات فيلته على المنظومة.`,
+                            regKey
+                        );
+                    }
+                }
+                if (v.paymentStatus === 'pending_review') {
+                    const payKey = `pay-review-${v.id}-${v.paymentNotifiedAt || v.billingMonth}`;
+                    if (!getSeenAlertKeys().includes(payKey)) {
+                        sendPhoneNotification(
+                            `إشعار سداد جديد — ${v.number}`,
+                            `أبلغ العميل (${v.owner}) بسداد اشتراك شهر ${v.billingMonth}.`,
+                            payKey
+                        );
+                    }
+                }
+                (v.tickets || []).forEach(t => {
+                    if (t && t.id && t.status === 'open') {
+                        const tKey = `ticket-open-${v.id}-${t.id}`;
+                        if (!getSeenAlertKeys().includes(tKey)) {
+                            sendPhoneNotification(
+                                `بلاغ صيانة جديد — ${v.number}`,
+                                `${v.owner}: ${t.message}`,
+                                tKey
+                            );
+                        }
+                    }
+                });
             });
         }
 
@@ -638,6 +728,62 @@
             }
         }
 
+        function getCloudDbUrl() {
+            try {
+                const raw = localStorage.getItem(CLOUD_DB_URL_KEY);
+                if (raw === 'disabled') return '';
+                const cleaned = (raw || '').trim().replace(/\/+$/, '');
+                return cleaned || 'https://landy-for-landscape-default-rtdb.europe-west1.firebasedatabase.app';
+            } catch (e) {
+                return 'https://landy-for-landscape-default-rtdb.europe-west1.firebasedatabase.app';
+            }
+        }
+
+        function getPublicAppUrl() {
+            try {
+                const saved = (localStorage.getItem(PUBLIC_APP_URL_KEY) || '').trim();
+                if (saved) return saved;
+                const cleanUrl = new URL(window.location.href);
+                cleanUrl.search = '';
+                cleanUrl.hash = '';
+                return cleanUrl.toString().replace(/\/+$/, '');
+            } catch (e) {
+                return window.location.origin || '';
+            }
+        }
+
+        function buildOfficialBrandLogoMarkup(size = 'md') {
+            const dims = size === 'lg' ? 'h-12 w-auto' : 'h-8 w-auto';
+            return `
+                <div class="inline-flex items-center gap-2 select-none">
+                    <svg class="${dims}" viewBox="0 0 180 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Landy Logo">
+                        <rect width="180" height="44" rx="12" fill="#3B6E11"/>
+                        <path d="M22 30C22 20.5 29.5 13 39 13C39 22.5 31.5 30 22 30Z" fill="#C7E3AB"/>
+                        <path d="M28 28L36 18" stroke="#25470B" stroke-width="2.2" stroke-linecap="round"/>
+                        <text x="48" y="28" fill="#FFFFFF" font-family="Cairo, sans-serif" font-size="18" font-weight="900">LANDY</text>
+                    </svg>
+                </div>
+            `;
+        }
+
+        function renderBrandLogos() {
+            let customLogo = '';
+            try {
+                customLogo = localStorage.getItem(CACHE_LOGO_KEY) || '';
+            } catch (e) {
+                customLogo = '';
+            }
+            document.querySelectorAll('.landy-logo-slot').forEach(slot => {
+                const size = slot.getAttribute('data-size') || 'md';
+                const imgClass = size === 'lg' ? 'h-12 w-auto max-w-[200px] object-contain rounded-xl' : 'h-8 w-auto max-w-[140px] object-contain rounded-lg';
+                if (customLogo) {
+                    slot.innerHTML = `<img src="${customLogo}" alt="Landy" class="${imgClass}" onerror="this.remove()">`;
+                } else {
+                    slot.innerHTML = buildOfficialBrandLogoMarkup(size);
+                }
+            });
+        }
+
         function addDeletedVillaId(id) {
             const list = getDeletedVillaIds();
             if (!list.includes(id)) {
@@ -687,6 +833,8 @@
 
         function registerOwnedClientVillaId(villaId) {
             if (!villaId) return;
+            clearClientExitedVillaId(villaId);
+            setClientLoggedOutFlag(false);
             const list = getOwnedClientVillaIds();
             if (!list.includes(villaId)) {
                 list.push(villaId);
@@ -696,18 +844,19 @@
         }
 
         function getOwnedClientVillaIds() {
+            const exitedSet = new Set(getClientExitedVillaIds());
             try {
                 const raw = localStorage.getItem(CLIENT_OWNED_VILLAS_KEY);
                 const parsed = raw ? JSON.parse(raw) : [];
-                const ids = Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+                const ids = (Array.isArray(parsed) ? parsed.filter(Boolean) : []).filter(id => !exitedSet.has(id));
                 const sessionVilla = localStorage.getItem(CLIENT_SESSION_KEY);
-                if (sessionVilla && !ids.includes(sessionVilla)) {
+                if (sessionVilla && !exitedSet.has(sessionVilla) && !ids.includes(sessionVilla)) {
                     ids.unshift(sessionVilla);
                 }
                 return ids;
             } catch (e) {
                 const fallback = localStorage.getItem(CLIENT_SESSION_KEY);
-                return fallback ? [fallback] : [];
+                return (fallback && !exitedSet.has(fallback)) ? [fallback] : [];
             }
         }
 
@@ -901,7 +1050,7 @@
             if (rawRoot.villas && typeof rawRoot.villas === 'object') {
                 Object.keys(rawRoot.villas).forEach(k => {
                     if (rawRoot.villas[k] && typeof rawRoot.villas[k] === 'object') {
-                        collected[rawRoot.villas[k].id || k] = rawRoot.villas[k];
+                        collected[rawRoot.villas[k].id || k] = Object.assign({ id: rawRoot.villas[k].id || k }, rawRoot.villas[k]);
                     }
                 });
             }
@@ -910,7 +1059,10 @@
                 Object.keys(rawRoot.landy_core_state.villas).forEach(k => {
                     const item = rawRoot.landy_core_state.villas[k];
                     if (item && typeof item === 'object') {
-                        collected[item.id || k] = item;
+                        const resolvedId = item.id || k;
+                        if (!collected[resolvedId]) {
+                            collected[resolvedId] = Object.assign({ id: resolvedId }, item);
+                        }
                     }
                 });
             }
@@ -919,7 +1071,10 @@
                 Object.keys(rawRoot.landy_state.villas).forEach(k => {
                     const item = rawRoot.landy_state.villas[k];
                     if (item && typeof item === 'object') {
-                        collected[item.id || k] = item;
+                        const resolvedId = item.id || k;
+                        if (!collected[resolvedId]) {
+                            collected[resolvedId] = Object.assign({ id: resolvedId }, item);
+                        }
                     }
                 });
             }
@@ -930,7 +1085,10 @@
                 if (item && typeof item === 'object' && (
                     item.number || item.owner || item.visits || item.tickets || item.paymentStatus || item.phone || item.location
                 )) {
-                    collected[item.id || k] = item;
+                    const resolvedId = item.id || k;
+                    if (!collected[resolvedId]) {
+                        collected[resolvedId] = Object.assign({ id: resolvedId }, item);
+                    }
                 }
             });
 
@@ -1009,87 +1167,10 @@
                 });
             }
 
-            return Array.from(mergedMap.values());
-        }
-
-        function handleClientEvictionIfRemoved(cloudData, cloudDeletedIds = []) {
-            if (window.appState.role !== 'client') return false;
-            const activeId = window.appState.selectedClientVillaId || localStorage.getItem(CLIENT_SESSION_KEY);
-            if (!activeId) return false;
-
-            const deletedSet = new Set([...getDeletedVillaIds(), ...cloudDeletedIds]);
-            const cloudVillaMap = new Map();
-            if (cloudData && typeof cloudData === 'object') {
-                const entries = Array.isArray(cloudData)
-                    ? cloudData.map((val, idx) => [val && val.id ? val.id : ('villa-' + idx), val])
-                    : Object.keys(cloudData).map(k => [k, cloudData[k]]);
-                entries.forEach(([k, val]) => {
-                    if (val && typeof val === 'object') {
-                        cloudVillaMap.set(val.id || k, val);
-                    }
-                });
-            }
-
-            const existsInCloud = cloudVillaMap.has(activeId);
-            const wasDeleted = deletedSet.has(activeId) || (!existsInCloud && Object.keys(cloudVillaMap).length > 0) || (!existsInCloud && cloudDeletedIds.includes(activeId));
-
-            if (wasDeleted) {
-                const currentVillaObj = window.appState.villas.find(v => v.id === activeId);
-                const labelText = currentVillaObj ? `${currentVillaObj.number} (${currentVillaObj.owner})` : 'فيلتك';
-                addDeletedVillaId(activeId);
-                window.appState.villas = window.appState.villas.filter(v => v.id !== activeId);
-                saveLocalVillas();
-
-                const remainingOwned = getOwnedClientVillaIds().filter(id => id !== activeId && !deletedSet.has(id) && cloudVillaMap.has(id));
-                localStorage.setItem(CLIENT_OWNED_VILLAS_KEY, JSON.stringify(remainingOwned));
-
-                if (remainingOwned.length > 0) {
-                    window.appState.selectedClientVillaId = remainingOwned[0];
-                    localStorage.setItem(CLIENT_SESSION_KEY, remainingOwned[0]);
-                } else {
-                    localStorage.removeItem(CLIENT_SESSION_KEY);
-                    window.appState.selectedClientVillaId = null;
-                    window.appState.lockedVillaCode = null;
-                    window.appState.clientEvictedMessage = `تم إخراج ${labelText} من قائمة الصيانة بواسطة الإدارة.`;
-                    try { sessionStorage.setItem(CLIENT_EVICTED_MSG_KEY, window.appState.clientEvictedMessage); } catch (e) {}
-                }
-                persistActiveViewState();
-                sendPhoneNotification(
-                    'تنبيه من إدارة Landy',
-                    `تم إخراج ${labelText} من قائمة الصيانة.`,
-                    `evicted-${activeId}`
-                );
-                return true;
-            }
-            return false;
-        }
-
-        function emitAdminRealtimeAlerts(villas) {
-            if (window.appState.role !== 'admin') return;
-            villas.forEach(v => {
-                if (v.createdByClient) {
-                    sendPhoneNotification(
-                        `عميل جديد سجل - ${v.number}`,
-                        `سجل العميل (${v.owner}) بيانات فيلته على التطبيق.`,
-                        `new-client-${v.id}`
-                    );
-                }
-                if (v.paymentStatus === 'pending_review') {
-                    sendPhoneNotification(
-                        `إشعار سداد جديد - ${v.number}`,
-                        `أبلغ العميل (${v.owner}) بالسداد وبانتظار مراجعتك وتأكيدك.`,
-                        `pay-review-${v.id}-${v.billingMonth}-${v.paymentNotifiedAt || 'pending'}`
-                    );
-                }
-                (v.tickets || []).forEach(t => {
-                    if (t && t.status === 'open') {
-                        sendPhoneNotification(
-                            `شكوى / بلاغ صيانة - ${v.number}`,
-                            `${v.owner}: ${t.message}`,
-                            `ticket-open-${v.id}-${t.id}`
-                        );
-                    }
-                });
+            return Array.from(mergedMap.values()).sort((a, b) => {
+                const aTime = Number(String(a.id || '').replace(/\D+/g, '')) || 0;
+                const bTime = Number(String(b.id || '').replace(/\D+/g, '')) || 0;
+                return bTime - aTime;
             });
         }
 
@@ -1176,11 +1257,19 @@
                 const evictedNow = handleClientEvictionIfRemoved(data, cloudDeletedIds);
 
                 if (data && typeof data === 'object') {
+                    const prevIds = new Set((window.appState.villas || []).map(v => v.id));
                     const merged = mergeVillasWithCloud(data, cloudDeletedIds);
                     window.appState.villas = merged;
                     saveLocalVillas();
                     emitAdminRealtimeAlerts(window.appState.villas);
-                    if (!isClientTypingInForm() || evictedNow) {
+
+                    const newestVilla = merged.find(v => !prevIds.has(v.id));
+                    if (window.appState.role === 'admin' && newestVilla) {
+                        window.appState.selectedAdminVillaId = newestVilla.id;
+                        persistActiveViewState();
+                    }
+
+                    if (!isClientTypingInForm() || evictedNow || window.appState.role === 'admin') {
                         renderCurrentView();
                     }
                     if (!silent) showToast(`تم تحديث البيانات (${window.appState.villas.length} فيلا) ✓`);
@@ -2093,13 +2182,31 @@
         }
 
         function logoutClientSession() {
-            localStorage.removeItem(CLIENT_SESSION_KEY);
-            localStorage.removeItem(CLIENT_OWNED_VILLAS_KEY);
-            sessionStorage.removeItem(VIEW_STATE_KEY);
-            localStorage.removeItem(VIEW_STATE_KEY);
+            const currentIds = new Set([
+                ...getOwnedClientVillaIds(),
+                window.appState.selectedClientVillaId,
+                window.appState.lockedVillaCode,
+                localStorage.getItem(CLIENT_SESSION_KEY)
+            ].filter(Boolean));
+
+            markClientExitedVillaIds(Array.from(currentIds));
+            setClientLoggedOutFlag(true);
+
+            try {
+                localStorage.removeItem(CLIENT_SESSION_KEY);
+                localStorage.removeItem(CLIENT_OWNED_VILLAS_KEY);
+                sessionStorage.removeItem(CLIENT_SESSION_KEY);
+                sessionStorage.removeItem(CLIENT_OWNED_VILLAS_KEY);
+                sessionStorage.removeItem(VIEW_STATE_KEY);
+                localStorage.removeItem(VIEW_STATE_KEY);
+            } catch (e) {}
+
             window.appState.selectedClientVillaId = null;
             window.appState.lockedVillaCode = null;
             window.appState.isGeneralClientOnboarding = true;
+            window.appState.navHistory = [];
+            persistActiveViewState();
+
             try {
                 const url = new URL(window.location.href);
                 url.searchParams.delete('villa');
@@ -2107,6 +2214,7 @@
                 url.searchParams.set('mode', 'client');
                 window.history.replaceState({}, '', url.toString());
             } catch (e) {}
+
             showToast('تم تسجيل الخروج بنجاح');
             renderClientPortalView();
         }
@@ -2145,10 +2253,14 @@
             const container = document.getElementById('client-portal-container');
             if (!container) return;
 
-            const ownedIds = getOwnedClientVillaIds();
-            const ownedVillas = window.appState.villas.filter(v => ownedIds.includes(v.id));
+            const loggedOut = isClientExplicitlyLoggedOut();
+            const ownedIds = loggedOut ? [] : getOwnedClientVillaIds();
+            const ownedVillas = loggedOut ? [] : window.appState.villas.filter(v => ownedIds.includes(v.id));
 
-            if (!window.appState.isGeneralClientOnboarding) {
+            if (loggedOut) {
+                window.appState.selectedClientVillaId = null;
+                window.appState.lockedVillaCode = null;
+            } else if (!window.appState.isGeneralClientOnboarding) {
                 if (window.appState.lockedVillaCode) {
                     const locked = window.appState.villas.find(v => v.id === window.appState.lockedVillaCode);
                     if (locked) {
@@ -2161,7 +2273,7 @@
                 }
             }
 
-            const activeVilla = window.appState.isGeneralClientOnboarding
+            const activeVilla = (loggedOut || window.appState.isGeneralClientOnboarding)
                 ? null
                 : window.appState.villas.find(v => v.id === window.appState.selectedClientVillaId);
 
@@ -2426,7 +2538,14 @@
             const paramVilla = urlParams.get('villa');
             const paramVisit = urlParams.get('visit');
             const savedView = loadPersistedViewState();
-            const savedClientVilla = localStorage.getItem(CLIENT_SESSION_KEY);
+            const loggedOut = Boolean(savedView && savedView.clientLoggedOut) || (function () {
+                try {
+                    return localStorage.getItem(CLIENT_LOGGED_OUT_KEY) === '1' || sessionStorage.getItem(CLIENT_LOGGED_OUT_KEY) === '1';
+                } catch (e) {
+                    return false;
+                }
+            })();
+            const savedClientVilla = loggedOut ? null : localStorage.getItem(CLIENT_SESSION_KEY);
 
             if (paramRole === 'admin') {
                 window.appState.role = 'admin';
@@ -2437,20 +2556,36 @@
                 }
             } else if (paramVilla) {
                 window.appState.role = 'client';
-                window.appState.lockedVillaCode = paramVilla;
-                window.appState.selectedClientVillaId = paramVilla;
-                window.appState.selectedClientVisitIdx = Number(paramVisit) || 0;
-                registerOwnedClientVillaId(paramVilla);
+                if (loggedOut && getClientExitedVillaIds().includes(paramVilla)) {
+                    window.appState.clientLoggedOut = true;
+                    window.appState.lockedVillaCode = null;
+                    window.appState.selectedClientVillaId = null;
+                    window.appState.isGeneralClientOnboarding = true;
+                } else {
+                    setClientLoggedOutFlag(false);
+                    window.appState.lockedVillaCode = paramVilla;
+                    window.appState.selectedClientVillaId = paramVilla;
+                    window.appState.selectedClientVisitIdx = Number(paramVisit) || 0;
+                    registerOwnedClientVillaId(paramVilla);
+                }
             } else if (paramMode === 'client') {
                 window.appState.role = 'client';
-                if (savedClientVilla) {
+                if (loggedOut || !savedClientVilla) {
+                    window.appState.clientLoggedOut = true;
+                    window.appState.selectedClientVillaId = null;
+                    window.appState.isGeneralClientOnboarding = true;
+                } else {
                     window.appState.selectedClientVillaId = savedClientVilla;
                     window.appState.selectedClientVisitIdx = (savedView && savedView.selectedClientVisitIdx) || 0;
-                } else {
-                    window.appState.isGeneralClientOnboarding = true;
                 }
             } else if (savedView) {
                 Object.assign(window.appState, savedView);
+                if (loggedOut) {
+                    window.appState.clientLoggedOut = true;
+                    window.appState.selectedClientVillaId = null;
+                    window.appState.lockedVillaCode = null;
+                    window.appState.isGeneralClientOnboarding = true;
+                }
             } else if (savedClientVilla) {
                 window.appState.role = 'client';
                 window.appState.selectedClientVillaId = savedClientVilla;
