@@ -42,13 +42,16 @@
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
     }
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+    }
     body {
       font-family: 'Cairo', 'Inter', sans-serif;
       background-color: #f4f7f2;
       color: #1f2937;
       margin: 0;
       padding: 0;
-      overflow-x: hidden;
     }
     .card-shadow {
       box-shadow: 0 2px 10px rgba(31, 41, 55, 0.05);
@@ -77,11 +80,11 @@
     <header class="bg-white rounded-2xl px-3 py-2.5 sm:p-4 card-shadow border border-gray-100 flex items-center justify-between gap-2 w-full">
       <!-- لوجو لاندي الرسمي (يظهر بوضوح بدون تداخل أو قص) -->
       <div
-        onclick="navigateTo('dashboard')"
+        onclick="handleLogoClick()"
         class="cursor-pointer select-none flex items-center shrink-0 min-w-0"
         title="Landy for Landscape — الصفحة الرئيسية"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 135" class="h-8 sm:h-11 w-auto max-w-[168px] sm:max-w-none" role="img" aria-label="landy for landscape logo">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 135" class="h-8 sm:h-11 w-auto max-w-[162px] sm:max-w-none" role="img" aria-label="landy for landscape logo">
           <g fill="none" stroke="#4f7b16" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
             <!-- حرف L المعماري المزدوج -->
             <path d="M24 22 L24 114 L112 114 L126 98 L44 98 L44 38 Z" />
@@ -146,7 +149,7 @@
       </div>
     </header>
 
-    <!-- قائمة الإشعارات المنسدلة (مضبوطة بالكامل داخل عرض شاشة الموبايل) -->
+    <!-- قائمة الإشعارات المنسدلة -->
     <section id="notifications-drawer" class="hidden w-full bg-white rounded-2xl p-3.5 sm:p-4 card-shadow border border-brand-border fade-in space-y-3">
       <div class="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
         <div class="font-extrabold text-gray-800 text-xs sm:text-sm flex items-center gap-1.5">
@@ -165,60 +168,8 @@
       <div id="notifications-list" class="space-y-2 max-h-64 overflow-y-auto"></div>
     </section>
 
-    <!-- شريط تبديل الوضع: لوحة المهندس / معاينة كعميل / إعداد السحابة / تفعيل الإشعارات -->
-    <section id="engineer-toolbar" class="bg-[#eef3ec] rounded-2xl p-3 border border-[#dce6d8] space-y-2.5">
-      <div class="grid grid-cols-2 gap-2.5">
-        <button
-          id="mode-engineer-btn"
-          type="button"
-          onclick="switchRole('engineer')"
-          class="btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border"
-        >
-          <span>👷‍♂️</span>
-          <span>لوحة المهندس</span>
-        </button>
-
-        <button
-          id="mode-client-btn"
-          type="button"
-          onclick="switchRole('client')"
-          class="btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border"
-        >
-          <span>👁️</span>
-          <span>معاينة كعميل</span>
-        </button>
-      </div>
-
-      <div class="grid grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onclick="openCloudModal()"
-          class="btn-press bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 py-2 px-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-2xs"
-        >
-          <span>☁️</span>
-          <span>إعداد السحابة</span>
-        </button>
-
-        <button
-          id="enable-reminders-btn"
-          type="button"
-          onclick="triggerMonthlyPaymentReminders(true)"
-          class="btn-press bg-brand-warm hover:bg-[#faf2cf] text-brand-warmText border border-brand-warmBorder py-2 px-3 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-2xs"
-        >
-          <span>🔔</span>
-          <span>تفعيل الإشعارات</span>
-        </button>
-      </div>
-
-      <button
-        type="button"
-        onclick="handleInstallAppClick()"
-        class="btn-press w-full bg-brand-primary hover:bg-brand-hover text-white py-2.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs"
-      >
-        <span>📱</span>
-        <span id="top-install-btn-label">تحميل التطبيق على الهاتف</span>
-      </button>
-    </section>
+    <!-- شريط تبديل الوضع للمهندس (يُحذف تماماً من DOM في وضع رابط العميل المعزول) -->
+    <div id="engineer-toolbar-slot"></div>
 
     <!-- المحتوى الديناميكي للصفحات -->
     <main id="main-content" class="space-y-4"></main>
@@ -241,102 +192,62 @@
   <script>
     /**
      * ============================================================================
-     * Landy for Landscape — إدارة الحالة والتخزين والتنقل والمزايا الكاملة
+     * Landy for Landscape — إدارة الحالة، عزل وضع العميل، التخزين، والمزايا
      * ============================================================================
      */
 
-    const STORAGE_KEY = 'landy_for_landscape_v1';
+    const STORAGE_KEY = 'landy_for_landscape_clean_v2';
+    const CLIENT_SESSION_KEY = 'landy_client_session_id';
 
     const SERVICE_TYPES = [
       { key: 'mowing', label: 'قص نجيلة', icon: '🌿' },
       { key: 'irrigation', label: 'متابعة ري', icon: '💧' },
       { key: 'fertilization', label: 'تسميد', icon: '🌱' },
-      { key: 'pest_control', label: 'مكافحه', icon: '🛡️' },
+      { key: 'pest_control', label: 'مكافحة', icon: '🛡️' },
       { key: 'trimming', label: 'قص سور أو شربسات', icon: '✂️' },
     ];
 
     /**
-     * بيانات تجريبية أولية لتسهيل تجربة التطبيق فور فتحه، ويمكن مسحها بزر "مسح التجريبي"
+     * التحقق من فتح التطبيق عبر رابط تسجيل/بوابة العميل (?register=1 | ?register=client | ?mode=client | #register)
      */
-    function createInitialState() {
+    function checkIsLockedClientUrl() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const regParam = (params.get('register') || '').toLowerCase();
+        const modeParam = (params.get('mode') || '').toLowerCase();
+        const hashVal = (window.location.hash || '').toLowerCase();
+        return (
+          regParam === '1' ||
+          regParam === 'true' ||
+          regParam === 'client' ||
+          modeParam === 'client' ||
+          hashVal === '#register' ||
+          hashVal.startsWith('#register')
+        );
+      } catch (_) {
+        return false;
+      }
+    }
+
+    const isLockedClient = checkIsLockedClientUrl();
+
+    /**
+     * الحالة الافتراضية النظيفة تماماً (0 فيلات عند البدء)
+     */
+    function createCleanInitialState() {
       const now = new Date();
       const cycleLabel = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       return {
-        role: 'engineer', // 'engineer' | 'client'
-        clientLocked: false, // قفل الوضع على العميل فقط عند الدخول من رابط التسجيل
-        currentView: 'dashboard', // 'dashboard' | 'villas' | 'subscriptions' | 'complaints' | 'client_register'
-        history: ['dashboard'],
-        activeClientVillaId: 'villa-demo-1',
+        role: isLockedClient ? 'client' : 'engineer',
+        currentView: isLockedClient ? 'client_register' : 'dashboard',
+        history: [isLockedClient ? 'client_register' : 'dashboard'],
+        previewClientVillaId: '',
         currentCycle: cycleLabel,
         lastAutoReminderCycle: '',
-        villas: [
-          {
-            id: 'villa-demo-1',
-            isDemo: true,
-            villaName: 'فيلا الياسمين 14',
-            clientName: 'أ. محمود المنصور',
-            phone: '01012345678',
-            area: 'حديقة أمامية وجانبية',
-            notes: 'التركيز على ركن الشربسات جهة البوابة',
-            paidCurrentCycle: false,
-            paymentReminderSent: true,
-            visits: [
-              {
-                id: 'visit-demo-1',
-                date: formatDateArabic(new Date(Date.now() - 86400000 * 3)),
-                services: ['قص نجيلة', 'متابعة ري', 'قص سور أو شربسات'],
-                engineerNote: 'تم قص النجيل على ارتفاع مناسب وضبط نقاط الري وتهذيب السور بالكامل.',
-                beforeImage: '',
-                afterImage: ''
-              }
-            ]
-          },
-          {
-            id: 'villa-demo-2',
-            isDemo: true,
-            villaName: 'فيلا النرجس 7',
-            clientName: 'م. سارة العبد',
-            phone: '01198765432',
-            area: 'حديقة فيلا كاملة + جلسة خارجية',
-            notes: 'متابعة تسميد عضوي دوري',
-            paidCurrentCycle: true,
-            paymentReminderSent: false,
-            visits: []
-          }
-        ],
-        complaints: [
-          {
-            id: 'comp-demo-1',
-            isDemo: true,
-            villaId: 'villa-demo-1',
-            villaName: 'فيلا الياسمين 14',
-            clientName: 'أ. محمود المنصور',
-            type: 'عطل ري / تسريب',
-            message: 'يوجد رشاش مياه في الركن الخلفي يرش بقوة نحو الممر.',
-            createdAt: formatDateArabic(new Date(Date.now() - 86400000)),
-            status: 'open' // 'open' | 'resolved'
-          }
-        ],
-        notifications: [
-          {
-            id: 'notif-demo-1',
-            target: 'engineer',
-            villaId: 'villa-demo-1',
-            title: 'بلاغ جديد من عميل',
-            body: 'فيلا الياسمين 14: يوجد رشاش مياه في الركن الخلفي يرش بقوة نحو الممر.',
-            createdAt: formatDateArabic(new Date(Date.now() - 86400000)),
-            read: false
-          },
-          {
-            id: 'notif-demo-2',
-            target: 'client',
-            villaId: 'villa-demo-1',
-            title: 'تذكير سداد صيانة الحديقة',
-            body: 'نذكركم بموعد سداد اشتراك صيانة حديقة فيلا الياسمين 14 بداية الشهر الحالي.',
-            createdAt: formatDateArabic(new Date()),
-            read: false
-          }
-        ],
+        engineerPhone: '',
+        villas: [],
+        complaints: [],
+        notifications: [],
         cloudConfig: {
           enabled: false,
           endpoint: '',
@@ -350,22 +261,21 @@
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return createInitialState();
+        if (!raw) return createCleanInitialState();
         const parsed = JSON.parse(raw);
-        const fallback = createInitialState();
+        const base = createCleanInitialState();
         return {
-          ...fallback,
+          ...base,
           ...parsed,
-          clientLocked: Boolean(parsed.clientLocked),
-          villas: Array.isArray(parsed.villas) ? parsed.villas : fallback.villas,
-          complaints: Array.isArray(parsed.complaints) ? parsed.complaints : fallback.complaints,
-          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : fallback.notifications,
-          history: Array.isArray(parsed.history) && parsed.history.length ? parsed.history : ['dashboard'],
-          cloudConfig: { ...fallback.cloudConfig, ...(parsed.cloudConfig || {}) }
+          villas: Array.isArray(parsed.villas) ? parsed.villas : [],
+          complaints: Array.isArray(parsed.complaints) ? parsed.complaints : [],
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          history: Array.isArray(parsed.history) && parsed.history.length ? parsed.history : [base.currentView],
+          cloudConfig: { ...base.cloudConfig, ...(parsed.cloudConfig || {}) }
         };
       } catch (err) {
         console.error('Error loading state:', err);
-        return createInitialState();
+        return createCleanInitialState();
       }
     }
 
@@ -373,7 +283,7 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (err) {
-        console.warn('localStorage quota warning, attempting without large images:', err);
+        console.warn('localStorage quota warning, saving lightweight state:', err);
         try {
           const lightweight = {
             ...state,
@@ -387,11 +297,35 @@
             }))
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(lightweight));
-          showToast('تم الحفظ بنجاح (تم تقليل حجم الصور لتناسب مساحة المتصفح)', 'info');
-        } catch (innerErr) {
-          showToast('تعذر حفظ البيانات محلياً، يُنصح بعمل نسخة احتياطية من السحابة', 'error');
+          showToast('تم الحفظ بنجاح (تم ضغط الصور لتناسب مساحة المتصفح)', 'info');
+        } catch (_) {
+          showToast('تعذر الحفظ المحلي، يرجى أخذ نسخة احتياطية من إعداد السحابة', 'error');
         }
       }
+    }
+
+    function getSavedClientSessionId() {
+      try {
+        return localStorage.getItem(CLIENT_SESSION_KEY) || '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function setSavedClientSessionId(villaId) {
+      try {
+        if (villaId) {
+          localStorage.setItem(CLIENT_SESSION_KEY, villaId);
+        } else {
+          localStorage.removeItem(CLIENT_SESSION_KEY);
+        }
+      } catch (_) {}
+    }
+
+    function getLockedClientVilla() {
+      const sessionId = getSavedClientSessionId();
+      if (!sessionId) return null;
+      return state.villas.find(v => v.id === sessionId) || null;
     }
 
     /**
@@ -421,24 +355,27 @@
       }
     }
 
+    function normalizePhoneDigits(phone) {
+      return String(phone || '').replace(/\D/g, '');
+    }
+
     function sanitizeWhatsAppPhone(phone) {
-      if (!phone) return '';
-      let digits = String(phone).replace(/\D/g, '');
+      const digits = normalizePhoneDigits(phone);
       if (!digits) return '';
-      // تحويل أرقام مصر المحلية (مثل 010xxxxxxxx) إلى 2010xxxxxxxx
       if (digits.startsWith('01') && digits.length === 11) {
-        digits = '20' + digits.slice(1);
-      } else if (digits.startsWith('0') && digits.length > 9) {
-        digits = '20' + digits.slice(1);
+        return '20' + digits.slice(1);
+      }
+      if (digits.startsWith('0') && digits.length > 9) {
+        return '20' + digits.slice(1);
       }
       return digits;
     }
 
-    function buildWhatsAppUrl(phone, villaName = '') {
+    function buildWhatsAppUrl(phone, messageText) {
       const clean = sanitizeWhatsAppPhone(phone);
       if (!clean) return '';
       const text = encodeURIComponent(
-        `مرحباً بكم من Landy for Landscape بخصوص صيانة حديقة ${villaName || 'الفيلا'}.`
+        messageText || 'مرحباً بكم من Landy for Landscape بخصوص صيانة الحديقة.'
       );
       return `https://wa.me/${clean}?text=${text}`;
     }
@@ -467,7 +404,24 @@
      * التنقل وسجل الصفحات (زر رجوع)
      * ============================================================================
      */
+    function handleLogoClick() {
+      if (isLockedClient) {
+        const myVilla = getLockedClientVilla();
+        navigateTo(myVilla ? 'client_portal' : 'client_register', true);
+        return;
+      }
+      navigateTo('dashboard', true);
+    }
+
     function navigateTo(viewName, pushHistory = true) {
+      // حماية صارمة في وضع العميل المعزول لمنع الوصول لأي شاشة مهندس
+      if (isLockedClient) {
+        const allowedClientViews = ['client_register', 'client_portal'];
+        if (!allowedClientViews.includes(viewName)) {
+          viewName = getLockedClientVilla() ? 'client_portal' : 'client_register';
+        }
+      }
+
       if (pushHistory && state.currentView !== viewName) {
         state.history.push(viewName);
         if (state.history.length > 30) {
@@ -480,14 +434,12 @@
     }
 
     function goBack() {
-      // إغلاق المودال أولاً إذا كان مفتوحاً
       const backdrop = document.getElementById('modal-backdrop');
       if (backdrop && !backdrop.classList.contains('hidden')) {
         closeModal();
         return;
       }
 
-      // إغلاق قائمة الإشعارات إذا كانت مفتوحة
       const drawer = document.getElementById('notifications-drawer');
       if (drawer && !drawer.classList.contains('hidden')) {
         drawer.classList.add('hidden');
@@ -496,28 +448,34 @@
 
       if (state.history.length > 1) {
         state.history.pop();
-        const prevView = state.history[state.history.length - 1] || 'dashboard';
-        state.currentView = prevView;
+        let prevView = state.history[state.history.length - 1];
+        if (isLockedClient && !['client_register', 'client_portal'].includes(prevView)) {
+          prevView = getLockedClientVilla() ? 'client_portal' : 'client_register';
+        }
+        state.currentView = prevView || (isLockedClient ? 'client_register' : 'dashboard');
         saveState();
         render();
       } else {
-        state.currentView = 'dashboard';
-        state.history = ['dashboard'];
+        const fallbackView = isLockedClient
+          ? (getLockedClientVilla() ? 'client_portal' : 'client_register')
+          : 'dashboard';
+        state.currentView = fallbackView;
+        state.history = [fallbackView];
         saveState();
         render();
       }
     }
 
     function switchRole(newRole) {
-      if (state.clientLocked && newRole === 'engineer') return;
+      if (isLockedClient) return;
       if (newRole !== 'engineer' && newRole !== 'client') return;
       state.role = newRole;
-      if (newRole === 'client' && !state.activeClientVillaId && state.villas.length > 0) {
-        state.activeClientVillaId = state.villas[0].id;
+      if (newRole === 'client' && !state.previewClientVillaId && state.villas.length > 0) {
+        state.previewClientVillaId = state.villas[0].id;
       }
       navigateTo('dashboard', true);
       showToast(
-        newRole === 'engineer' ? 'تم التبديل إلى لوحة المهندس' : 'تم التبديل إلى معاينة العميل',
+        newRole === 'engineer' ? 'تم التبديل إلى لوحة المهندس' : 'تم التبديل إلى معاينة كعميل',
         'info'
       );
     }
@@ -548,8 +506,7 @@
       if (state.currentCycle !== cycleKey) {
         state.currentCycle = cycleKey;
       }
-      // إرسال إشعار تلقائي في اليوم الأول من الشهر إن لم يُرسل لهذه الدورة
-      if (now.getDate() === 1 && state.lastAutoReminderCycle !== cycleKey) {
+      if (now.getDate() === 1 && state.lastAutoReminderCycle !== cycleKey && state.villas.length > 0) {
         triggerMonthlyPaymentReminders(false);
         state.lastAutoReminderCycle = cycleKey;
         saveState();
@@ -557,6 +514,14 @@
     }
 
     function triggerMonthlyPaymentReminders(manualTrigger = true) {
+      if (isLockedClient) return;
+      if (state.villas.length === 0) {
+        if (manualTrigger) {
+          showToast('لا توجد فيلات مسجلة حالياً لإرسال إشعارات السداد', 'info');
+        }
+        return;
+      }
+
       let count = 0;
       state.villas.forEach(villa => {
         if (!villa.paidCurrentCycle) {
@@ -565,30 +530,24 @@
             target: 'client',
             villaId: villa.id,
             title: 'تذكير سداد اشتراك الصيانة الشهري',
-            body: `عميلنا العزيز (${villa.clientName || villa.villaName})، يرجى التكرم بسداد اشتراك صيانة حديقة ${villa.villaName} مع بداية الشهر الحالي.`
+            body: `عميلنا العزيز (${villa.clientName})، نذكركم بسداد اشتراك صيانة حديقة ${villa.villaName} مع بداية الشهر الحالي.`
           });
           count++;
         }
       });
 
       if (manualTrigger && count === 0) {
-        // إرسال إشعار عام للعملاء غير المسجلين أو إعلام المهندس بأن الكل مسدد
-        if (state.villas.length === 0) {
-          showToast('لا توجد فيلات مسجلة لإرسال إشعارات السداد', 'info');
-          return;
-        }
         state.villas.forEach(villa => {
-          villa.paymentReminderSent = true;
           addNotification({
             target: 'client',
             villaId: villa.id,
-            title: 'تذكير موعد الصيانة والاشتراك',
+            title: 'تذكير موعد الصيانة الدورية',
             body: `تذكير دوري لحديقة ${villa.villaName} من Landy for Landscape.`
           });
         });
         saveState();
         render();
-        showToast('تم إرسال إشعارات التذكير للعملاء (دون إظهار قيمة السداد)', 'success');
+        showToast('جميع العملاء مسددون حالياً — تم إرسال تنبيه متابعة عام', 'success');
         return;
       }
 
@@ -599,6 +558,25 @@
       }
     }
 
+    function getActiveClientVillaId() {
+      if (isLockedClient) {
+        const myVilla = getLockedClientVilla();
+        return myVilla ? myVilla.id : '';
+      }
+      return state.previewClientVillaId || (state.villas[0] ? state.villas[0].id : '');
+    }
+
+    function getVisibleNotifications() {
+      if (!isLockedClient && state.role === 'engineer') {
+        return state.notifications.filter(n => n.target === 'engineer');
+      }
+      const clientVillaId = getActiveClientVillaId();
+      if (!clientVillaId) return [];
+      return state.notifications.filter(
+        n => n.target === 'client' && n.villaId === clientVillaId
+      );
+    }
+
     function toggleNotificationsPanel() {
       const drawer = document.getElementById('notifications-drawer');
       if (!drawer) return;
@@ -607,22 +585,13 @@
     }
 
     function markAllNotificationsRead() {
+      const visibleIds = new Set(getVisibleNotifications().map(n => n.id));
       state.notifications.forEach(n => {
-        if (state.role === 'engineer' && n.target === 'engineer') n.read = true;
-        if (state.role === 'client' && (!n.villaId || n.villaId === state.activeClientVillaId)) n.read = true;
+        if (visibleIds.has(n.id)) n.read = true;
       });
       saveState();
       renderNotificationsDrawer();
       updateBellBadge();
-    }
-
-    function getVisibleNotifications() {
-      return state.notifications.filter(n => {
-        if (state.role === 'engineer') {
-          return n.target === 'engineer';
-        }
-        return n.target === 'client' && (!n.villaId || n.villaId === state.activeClientVillaId);
-      });
     }
 
     function updateBellBadge() {
@@ -658,7 +627,7 @@
 
     /**
      * ============================================================================
-     * الإحصائيات وحالات السداد والزيارات والشكاوى
+     * الإحصائيات، السداد (تم السداد)، الدورة الشهرية، والبيانات الاختيارية
      * ============================================================================
      */
     function getStats() {
@@ -679,6 +648,7 @@
     }
 
     function toggleVillaPaidStatus(villaId) {
+      if (isLockedClient) return;
       const villa = state.villas.find(v => v.id === villaId);
       if (!villa) return;
       villa.paidCurrentCycle = !villa.paidCurrentCycle;
@@ -688,7 +658,7 @@
           target: 'client',
           villaId: villa.id,
           title: 'تأكيد استلام اشتراك الصيانة',
-          body: `تم تسجيل وتأكيد سداد اشتراك صيانة حديقة ${villa.villaName} للدورة الحالية (${state.currentCycle}).`
+          body: `تم تسجيل وتأكيد سداد اشتراك صيانة حديقة ${villa.villaName} للدورة الحالية.`
         });
       }
       saveState();
@@ -702,9 +672,13 @@
     }
 
     function startNewMonthlyCycle() {
+      if (isLockedClient) return;
+      if (state.villas.length === 0) {
+        showToast('لا توجد فيلات مسجلة لبدء دورة شهرية جديدة', 'info');
+        return;
+      }
       const now = new Date();
-      const nextCycle = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')} (${Date.now().toString().slice(-3)})`;
-      state.currentCycle = nextCycle;
+      state.currentCycle = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       state.villas.forEach(v => {
         v.paidCurrentCycle = false;
         v.paymentReminderSent = true;
@@ -720,26 +694,39 @@
       showToast('تم بدء دورة شهرية جديدة وتصفير حالة التحصيل وإرسال التذكيرات', 'success');
     }
 
-    function clearDemoData() {
-      const hadDemo =
-        state.villas.some(v => v.isDemo) ||
-        state.complaints.some(c => c.isDemo) ||
-        state.notifications.some(n => n.id.includes('demo'));
-
-      state.villas = state.villas.filter(v => !v.isDemo);
-      state.complaints = state.complaints.filter(c => !c.isDemo);
-      state.notifications = state.notifications.filter(n => !n.id.includes('demo'));
-
-      if (!state.villas.some(v => v.id === state.activeClientVillaId)) {
-        state.activeClientVillaId = state.villas[0] ? state.villas[0].id : '';
+    function loadSampleDataForEngineer() {
+      if (isLockedClient) return;
+      if (state.villas.length > 0) {
+        showToast('توجد فيلات مسجلة بالفعل في التطبيق', 'info');
+        return;
       }
-
+      state.villas = [
+        {
+          id: 'villa-sample-1',
+          villaName: 'فيلا الياسمين 14',
+          clientName: 'أ. محمود المنصور',
+          phone: '01012345678',
+          monthlyFee: '1500',
+          area: 'حديقة أمامية وجانبية',
+          notes: 'التركيز على ركن الشربسات جهة البوابة',
+          paidCurrentCycle: false,
+          paymentReminderSent: true,
+          visits: [
+            {
+              id: 'visit-sample-1',
+              date: formatDateArabic(new Date(Date.now() - 86400000 * 2)),
+              services: ['قص نجيلة', 'متابعة ري', 'قص سور أو شربسات'],
+              engineerNote: 'تم قص النجيل على ارتفاع مناسب وضبط نقاط الري وتهذيب السور بالكامل.',
+              beforeImage: '',
+              afterImage: ''
+            }
+          ]
+        }
+      ];
+      state.previewClientVillaId = 'villa-sample-1';
       saveState();
       render();
-      showToast(
-        hadDemo ? 'تم مسح البيانات التجريبية بنجاح' : 'لا توجد بيانات تجريبية متبقية',
-        'info'
-      );
+      showToast('تم إضافة بيانات تجريبية للمعاينة بنجاح', 'success');
     }
 
     /**
@@ -747,11 +734,12 @@
      * إضافة / مسح / تسجيل دخول وخروج العميل والفيلا
      * ============================================================================
      */
-    function openAddVillaModal(fromClientRegister = false) {
+    function openAddVillaModal() {
+      if (isLockedClient) return;
       openModal(
-        fromClientRegister ? 'تسجيل عميل وفيلا جديدة' : 'إضافة فيلا جديدة',
+        'إضافة فيلا جديدة',
         `
-        <form id="add-villa-form" onsubmit="submitAddVilla(event, ${fromClientRegister ? 'true' : 'false'})" class="space-y-3">
+        <form id="add-villa-form" onsubmit="submitEngineerAddVilla(event)" class="space-y-3">
           <div>
             <label class="block text-xs font-extrabold text-gray-700 mb-1">اسم الفيلا / المشروع *</label>
             <input type="text" name="villaName" required placeholder="مثال: فيلا الجاردينيا 22"
@@ -762,10 +750,17 @@
             <input type="text" name="clientName" required placeholder="مثال: أ. كريم حسن"
               class="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:border-brand-primary" />
           </div>
-          <div>
-            <label class="block text-xs font-extrabold text-gray-700 mb-1">رقم موبايل العميل (واتساب) *</label>
-            <input type="tel" name="phone" required placeholder="010xxxxxxxx" dir="ltr"
-              class="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm text-left focus:outline-none focus:border-brand-primary" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-extrabold text-gray-700 mb-1">رقم موبايل العميل (واتساب) *</label>
+              <input type="tel" name="phone" required placeholder="010xxxxxxxx" dir="ltr"
+                class="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm text-left focus:outline-none focus:border-brand-primary" />
+            </div>
+            <div>
+              <label class="block text-xs font-extrabold text-gray-700 mb-1">قيمة الاشتراك الشهري (تظهر للمهندس فقط)</label>
+              <input type="number" name="monthlyFee" min="0" step="any" placeholder="مثال: 1500" dir="ltr"
+                class="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm text-left focus:outline-none focus:border-brand-primary" />
+            </div>
           </div>
           <div>
             <label class="block text-xs font-extrabold text-gray-700 mb-1">تفاصيل الحديقة / المساحة</label>
@@ -788,12 +783,14 @@
       );
     }
 
-    function submitAddVilla(event, fromClientRegister) {
+    function submitEngineerAddVilla(event) {
       event.preventDefault();
+      if (isLockedClient) return;
       const form = event.target;
       const villaName = form.villaName.value.trim();
       const clientName = form.clientName.value.trim();
       const phone = form.phone.value.trim();
+      const monthlyFee = form.monthlyFee.value.trim();
       const area = form.area.value.trim() || 'حديقة الفيلا';
       const notes = form.notes.value.trim();
 
@@ -804,10 +801,10 @@
 
       const newVilla = {
         id: 'villa-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-        isDemo: false,
         villaName,
         clientName,
         phone,
+        monthlyFee,
         area,
         notes,
         paidCurrentCycle: false,
@@ -816,21 +813,8 @@
       };
 
       state.villas.unshift(newVilla);
-      state.activeClientVillaId = newVilla.id;
-
-      addNotification({
-        target: 'engineer',
-        villaId: newVilla.id,
-        title: 'تسجيل عميل وفيلا جديدة',
-        body: `تم تسجيل ${clientName} — ${villaName} (${phone || 'بدون رقم'} - واتساب متاح عند إضافة الرقم).`
-      });
-
-      if (fromClientRegister) {
-        state.role = 'client';
-        state.currentView = 'dashboard';
-        if (isClientLinkEntry()) {
-          state.clientLocked = true;
-        }
+      if (!state.previewClientVillaId) {
+        state.previewClientVillaId = newVilla.id;
       }
 
       saveState();
@@ -839,7 +823,94 @@
       showToast(`تم إضافة ${villaName} بنجاح`, 'success');
     }
 
+    function submitClientRegistration(event) {
+      event.preventDefault();
+      const form = event.target;
+      const villaName = form.villaName.value.trim();
+      const clientName = form.clientName.value.trim();
+      const phone = form.phone.value.trim();
+      const area = form.area.value.trim() || 'حديقة الفيلا';
+      const notes = form.notes.value.trim();
+
+      if (!villaName || !clientName || !phone) {
+        showToast('يرجى إدخال اسم الفيلا واسم العميل ورقم الموبايل', 'error');
+        return;
+      }
+
+      const newVilla = {
+        id: 'villa-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        villaName,
+        clientName,
+        phone,
+        monthlyFee: '',
+        area,
+        notes,
+        paidCurrentCycle: false,
+        paymentReminderSent: false,
+        visits: []
+      };
+
+      state.villas.unshift(newVilla);
+      setSavedClientSessionId(newVilla.id);
+      state.previewClientVillaId = newVilla.id;
+
+      addNotification({
+        target: 'engineer',
+        villaId: newVilla.id,
+        title: 'تسجيل عميل وفيلا جديدة',
+        body: `قام العميل (${clientName}) بتسجيل (${villaName}) — رقم الواتساب: ${phone}.`
+      });
+
+      if (isLockedClient) {
+        state.role = 'client';
+        state.currentView = 'client_portal';
+        state.history = ['client_portal'];
+      } else {
+        state.role = 'client';
+        state.currentView = 'dashboard';
+      }
+
+      saveState();
+      render();
+      showToast(`تم تسجيل ${villaName} والدخول إلى حسابك بنجاح`, 'success');
+    }
+
+    function submitClientLoginByPhone(event) {
+      event.preventDefault();
+      const form = event.target;
+      const inputDigits = normalizePhoneDigits(form.loginPhone.value);
+      if (!inputDigits || inputDigits.length < 8) {
+        showToast('يرجى إدخال رقم موبايل صحيح مسجل مسبقاً', 'error');
+        return;
+      }
+
+      const matchedVilla = state.villas.find(v => {
+        const storedDigits = normalizePhoneDigits(v.phone);
+        if (!storedDigits) return false;
+        return (
+          storedDigits === inputDigits ||
+          storedDigits.endsWith(inputDigits.slice(-9)) ||
+          inputDigits.endsWith(storedDigits.slice(-9))
+        );
+      });
+
+      if (!matchedVilla) {
+        showToast('لم يتم العثور على حساب مسجل بهذا الرقم، يمكنك تسجيل فيلا جديدة بالأسفل', 'error');
+        return;
+      }
+
+      setSavedClientSessionId(matchedVilla.id);
+      state.previewClientVillaId = matchedVilla.id;
+      state.role = 'client';
+      state.currentView = isLockedClient ? 'client_portal' : 'dashboard';
+      state.history = [state.currentView];
+      saveState();
+      render();
+      showToast(`مرحباً بك يا ${matchedVilla.clientName} في حساب ${matchedVilla.villaName}`, 'success');
+    }
+
     function confirmDeleteVilla(villaId) {
+      if (isLockedClient) return;
       const villa = state.villas.find(v => v.id === villaId);
       if (!villa) return;
 
@@ -864,14 +935,18 @@
     }
 
     function deleteVilla(villaId) {
+      if (isLockedClient) return;
       const idx = state.villas.findIndex(v => v.id === villaId);
       if (idx === -1) return;
       const removed = state.villas[idx];
       state.villas.splice(idx, 1);
       state.complaints = state.complaints.filter(c => c.villaId !== villaId);
 
-      if (state.activeClientVillaId === villaId) {
-        state.activeClientVillaId = state.villas[0] ? state.villas[0].id : '';
+      if (getSavedClientSessionId() === villaId) {
+        setSavedClientSessionId('');
+      }
+      if (state.previewClientVillaId === villaId) {
+        state.previewClientVillaId = state.villas[0] ? state.villas[0].id : '';
       }
 
       saveState();
@@ -881,35 +956,24 @@
     }
 
     function clientLogout() {
-      state.activeClientVillaId = '';
-      if (state.clientLocked || isClientLinkEntry()) {
-        state.clientLocked = true;
+      setSavedClientSessionId('');
+      if (isLockedClient) {
         state.role = 'client';
+        state.currentView = 'client_register';
         state.history = ['client_register'];
-        navigateTo('client_register', false);
       } else {
         state.role = 'engineer';
-        navigateTo('client_register', true);
+        state.currentView = 'client_register';
+        state.history = ['dashboard', 'client_register'];
       }
+      saveState();
+      render();
       showToast('تم تسجيل خروج العميل بنجاح', 'info');
     }
 
-    function isClientLinkEntry() {
-      try {
-        const params = new URLSearchParams(window.location.search);
-        return (
-          params.get('register') === '1' ||
-          params.get('register') === 'client' ||
-          params.get('mode') === 'client'
-        );
-      } catch (_) {
-        return false;
-      }
-    }
-
     function copyClientRegistrationLink() {
-      const base = window.location.href.split('#')[0].split('?')[0];
-      const regLink = `${base}?register=1`;
+      if (isLockedClient) return;
+      const regLink = window.location.origin + window.location.pathname + '?register=1';
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(regLink)
           .then(() => showToast('تم نسخ رابط تسجيل العملاء بنجاح', 'success'))
@@ -932,7 +996,7 @@
         document.body.removeChild(temp);
         showToast('تم نسخ رابط تسجيل العملاء بنجاح', 'success');
       } catch (_) {
-        showToast('تعذر النسخ التلقائي، الرابط: ' + text, 'info');
+        showToast('الرابط: ' + text, 'info');
       }
     }
 
@@ -970,7 +1034,6 @@
         canvas.height = size;
         const ctx = canvas.getContext('2d');
 
-        // خلفية ناعمة متناسقة مع هوية Landy for Landscape
         ctx.fillStyle = '#eef4ea';
         ctx.fillRect(0, 0, size, size);
 
@@ -983,7 +1046,6 @@
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // حرف L المعماري المزدوج
         ctx.beginPath();
         ctx.moveTo(22, 20);
         ctx.lineTo(22, 102);
@@ -994,7 +1056,6 @@
         ctx.closePath();
         ctx.stroke();
 
-        // ساق وورقة وزهرة التوليب
         ctx.beginPath();
         ctx.moveTo(42, 88);
         ctx.quadraticCurveTo(48, 62, 68, 44);
@@ -1051,7 +1112,7 @@
           name: 'Landy for Landscape',
           short_name: 'Landy',
           description: 'تطبيق Landy for Landscape لمتابعة صيانة الفيلات والحدائق والزيارات والاشتراكات والبلاغات',
-          start_url: './',
+          start_url: isLockedClient ? './?register=1' : './',
           scope: './',
           display: 'standalone',
           orientation: 'portrait',
@@ -1072,7 +1133,6 @@
         }
         manifestLink.href = manifestUrl;
 
-        // تسجيل Service Worker خفيف عبر Blob URL عند توفره على HTTPS أو localhost
         if ('serviceWorker' in navigator) {
           const isSecure =
             window.location.protocol === 'https:' ||
@@ -1081,13 +1141,8 @@
 
           if (isSecure) {
             const swCode = `
-              const CACHE_NAME = 'landy-for-landscape-cache-v1';
-              self.addEventListener('install', (event) => {
-                self.skipWaiting();
-              });
-              self.addEventListener('activate', (event) => {
-                event.waitUntil(self.clients.claim());
-              });
+              self.addEventListener('install', () => self.skipWaiting());
+              self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
               self.addEventListener('fetch', (event) => {
                 if (event.request.method !== 'GET') return;
                 event.respondWith(
@@ -1097,14 +1152,10 @@
             `;
             const swBlob = new Blob([swCode], { type: 'application/javascript' });
             const swUrl = URL.createObjectURL(swBlob);
-            navigator.serviceWorker.register(swUrl).catch((err) => {
-              console.warn('Service Worker registration skipped:', err);
-            });
+            navigator.serviceWorker.register(swUrl).catch(() => {});
           }
         }
-      } catch (err) {
-        console.warn('PWA setup fallback:', err);
-      }
+      } catch (_) {}
     }
 
     function updateInstallButtonsLabel() {
@@ -1155,28 +1206,30 @@
         <div class="space-y-3.5 text-xs sm:text-sm text-gray-700 leading-relaxed">
           ${inIframe ? `
             <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold text-xs">
-              ⚠️ ملاحظة المعاينة: التطبيق مفتوح حالياً داخل إطار معاينة مضمن (Preview). لظهور نافذة التثبيت التلقائية المباشرة على أندرويد/كروم، افتح الصفحة في نافذة متصفح مستقلة ثم اضغط على زر التثبيت.
+              ⚠️ ملاحظة: التطبيق مفتوح حالياً داخل إطار معاينة. لظهور التثبيت المباشر على هاتفك، افتح الرابط في متصفح الهاتف (Chrome أو Safari) ثم اضغط «إضافة إلى الشاشة الرئيسية».
             </div>
           ` : ''}
 
           <div class="p-3.5 rounded-xl bg-brand-soft/70 border border-brand-border space-y-1.5">
             <div class="font-extrabold text-brand-dark">🍏 على هاتف iPhone (متصفح Safari):</div>
             <p class="text-xs font-bold text-gray-800">
-              من متصفح Safari اضغط على زر المشاركة (مربع وبداخله سهم للأعلى) ثم اختر <span class="underline">«إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</span>.
+              اضغط على زر المشاركة ⬆️ في شريط Safari بالأسفل، ثم اختر <span class="underline">«إضافة إلى الشاشة الرئيسية» (Add to Home Screen)</span>.
             </p>
           </div>
 
           <div class="p-3.5 rounded-xl bg-[#f7faf5] border border-gray-200 space-y-1.5">
             <div class="font-extrabold text-gray-900">🤖 على هاتف Android (متصفح Chrome):</div>
             <p class="text-xs font-bold text-gray-700">
-              من قائمة المتصفح (الثلاث نقاط ⋮ بالأعلى) اضغط على <span class="underline">«تثبيت التطبيق» (Install app)</span> أو <span class="underline">«إضافة إلى الشاشة الرئيسية»</span> لمتابعة الفيلات والزيارات بسهولة.
+              اضغط على الثلاث نقاط ⋮ أعلى المتصفح ثم اختر <span class="underline">«تثبيت التطبيق» (Install app)</span> أو <span class="underline">«إضافة إلى الشاشة الرئيسية»</span>.
             </p>
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-1">
-            <button type="button" onclick="copyClientRegistrationLink()" class="px-3.5 py-2 rounded-xl bg-brand-soft text-brand-dark border border-brand-border text-xs font-extrabold">
-              🔗 نسخ الرابط لإرساله للعميل
-            </button>
+            ${!isLockedClient ? `
+              <button type="button" onclick="copyClientRegistrationLink()" class="px-3.5 py-2 rounded-xl bg-brand-soft text-brand-dark border border-brand-border text-xs font-extrabold">
+                🔗 نسخ رابط تسجيل العملاء
+              </button>
+            ` : ''}
             <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-extrabold">
               حسناً
             </button>
@@ -1186,7 +1239,6 @@
       );
     }
 
-    // الاستماع لحدث beforeinstallprompt وتحديث حالة التثبيت
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       deferredInstallPrompt = e;
@@ -1197,12 +1249,12 @@
       isAppInstalled = true;
       deferredInstallPrompt = null;
       updateInstallButtonsLabel();
-      showToast('التطبيق مثبت بالفعل على هاتفك', 'success');
+      showToast('تم تثبيت التطبيق على هاتفك بنجاح', 'success');
     });
 
     /**
      * ============================================================================
-     * تسجيل زيارة للفيلا (الخدمات الخمس + ملاحظات + صور قبل وبعد آمنة)
+     * تسجيل زيارة للفيلا (الخدمات الخمس + ملاحظات + صور قبل وبعد مضغوطة بـ Canvas)
      * ============================================================================
      */
     let pendingVisitPhotos = {
@@ -1211,6 +1263,7 @@
     };
 
     function openAddVisitModal(villaId) {
+      if (isLockedClient) return;
       const villa = state.villas.find(v => v.id === villaId);
       if (!villa) return;
       pendingVisitPhotos = { beforeImage: '', afterImage: '' };
@@ -1240,14 +1293,14 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="p-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 space-y-2">
-              <label class="block text-xs font-extrabold text-gray-700">📷 صورة قبل العمل</label>
+              <label class="block text-xs font-extrabold text-gray-700">📷 صورة قبل</label>
               <input type="file" accept="image/*" onchange="handleVisitPhotoUpload(event, 'beforeImage')"
                 class="block w-full text-[11px] text-gray-600 file:mr-0 file:ml-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-brand-soft file:text-brand-dark hover:file:bg-[#d7ebd3]" />
               <div id="preview-beforeImage" class="hidden"></div>
             </div>
 
             <div class="p-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 space-y-2">
-              <label class="block text-xs font-extrabold text-gray-700">✨ صورة بعد العمل</label>
+              <label class="block text-xs font-extrabold text-gray-700">✨ صورة بعد</label>
               <input type="file" accept="image/*" onchange="handleVisitPhotoUpload(event, 'afterImage')"
                 class="block w-full text-[11px] text-gray-600 file:mr-0 file:ml-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-brand-soft file:text-brand-dark hover:file:bg-[#d7ebd3]" />
               <div id="preview-afterImage" class="hidden"></div>
@@ -1283,13 +1336,12 @@
         return;
       }
 
-      // ضغط وتحجيم الصورة عبر Canvas لتجنب تضخم البيانات أو أخطاء الذاكرة
       const reader = new FileReader();
       reader.onload = function (e) {
         const img = new Image();
         img.onload = function () {
           try {
-            const maxDim = 720;
+            const maxDim = 680;
             let width = img.width;
             let height = img.height;
             if (width > height && width > maxDim) {
@@ -1304,7 +1356,7 @@
             canvas.height = height;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(img, 0, 0, width, height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.72);
+            const compressed = canvas.toDataURL('image/jpeg', 0.68);
             pendingVisitPhotos[key] = compressed;
             if (previewEl) {
               previewEl.classList.remove('hidden');
@@ -1328,6 +1380,7 @@
 
     function submitVisit(event, villaId) {
       event.preventDefault();
+      if (isLockedClient) return;
       const villa = state.villas.find(v => v.id === villaId);
       if (!villa) return;
 
@@ -1376,7 +1429,7 @@
       event.preventDefault();
       const villa = state.villas.find(v => v.id === villaId);
       if (!villa) {
-        showToast('يرجى اختيار فيلا أولاً لإرسال البلاغ', 'error');
+        showToast('يرجى التأكد من بيانات الفيلا أولاً', 'error');
         return;
       }
 
@@ -1391,7 +1444,6 @@
 
       const complaint = {
         id: 'comp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-        isDemo: false,
         villaId: villa.id,
         villaName: villa.villaName,
         clientName: villa.clientName,
@@ -1417,6 +1469,7 @@
     }
 
     function resolveComplaint(complaintId) {
+      if (isLockedClient) return;
       const comp = state.complaints.find(c => c.id === complaintId);
       if (!comp) return;
       comp.status = comp.status === 'open' ? 'resolved' : 'open';
@@ -1435,26 +1488,34 @@
 
     /**
      * ============================================================================
-     * نافذة إعداد السحابة (تصدير واستيراد JSON وربط سحابي)
+     * نافذة إعداد السحابة والنسخ الاحتياطي
      * ============================================================================
      */
     function openCloudModal() {
+      if (isLockedClient) return;
       const jsonBackup = JSON.stringify(state, null, 2);
       openModal(
         '☁️ إعداد السحابة والنسخ الاحتياطي',
         `
         <div class="space-y-4">
           <div class="p-3 rounded-xl bg-brand-soft border border-brand-border text-xs text-brand-dark font-bold leading-relaxed">
-            يمكنك حفظ نسخة احتياطية كاملة لبيانات الفيلات والزيارات والشكاوى أو استعادتها في أي وقت، أو ضبط رابط مزامنة سحابية.
+            يمكنك حفظ رقم واتساب المهندس للتواصل المباشر من بوابة العملاء، أو تصدير واستعادة نسخة احتياطية كاملة لبيانات الفيلات والزيارات.
           </div>
 
           <div class="space-y-2">
-            <label class="block text-xs font-extrabold text-gray-800">رابط خدمة المزامنة السحابية (اختياري)</label>
+            <label class="block text-xs font-extrabold text-gray-800">رقم واتساب المهندس / الإدارة (يظهر للعملاء للتواصل السريع)</label>
+            <input id="engineer-phone-input" type="tel" value="${escapeHtml(state.engineerPhone || '')}"
+              placeholder="010xxxxxxxx"
+              class="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-left focus:outline-none focus:border-brand-primary" dir="ltr" />
+          </div>
+
+          <div class="space-y-2">
+            <label class="block text-xs font-extrabold text-gray-800">رابط خدمة المزامنة السحابية / Firebase (اختياري)</label>
             <input id="cloud-endpoint-input" type="url" value="${escapeHtml(state.cloudConfig.endpoint || '')}"
-              placeholder="https://example.com/api/landy-sync"
+              placeholder="https://your-project.firebaseio.com/landy.json"
               class="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs text-left focus:outline-none focus:border-brand-primary" dir="ltr" />
             <button type="button" onclick="saveCloudEndpoint()" class="btn-press px-4 py-2 rounded-xl bg-brand-primary hover:bg-brand-hover text-white text-xs font-extrabold">
-              حفظ إعداد السحابة
+              حفظ الإعدادات
             </button>
           </div>
 
@@ -1476,16 +1537,22 @@
     }
 
     function saveCloudEndpoint() {
-      const input = document.getElementById('cloud-endpoint-input');
-      if (!input) return;
-      const endpoint = input.value.trim();
-      state.cloudConfig = {
-        enabled: Boolean(endpoint),
-        endpoint,
-        lastSync: formatDateArabic(new Date())
-      };
+      if (isLockedClient) return;
+      const endpointInput = document.getElementById('cloud-endpoint-input');
+      const phoneInput = document.getElementById('engineer-phone-input');
+      if (phoneInput) {
+        state.engineerPhone = phoneInput.value.trim();
+      }
+      if (endpointInput) {
+        const endpoint = endpointInput.value.trim();
+        state.cloudConfig = {
+          enabled: Boolean(endpoint),
+          endpoint,
+          lastSync: formatDateArabic(new Date())
+        };
+      }
       saveState();
-      showToast('تم حفظ إعداد السحابة بنجاح', 'success');
+      showToast('تم حفظ إعدادات السحابة ورقم التواصل بنجاح', 'success');
     }
 
     function downloadBackupJson() {
@@ -1506,6 +1573,7 @@
     }
 
     function importBackupJson() {
+      if (isLockedClient) return;
       const box = document.getElementById('cloud-json-box');
       if (!box) return;
       try {
@@ -1514,7 +1582,7 @@
           showToast('صيغة ملف النسخة الاحتياطية غير صحيحة', 'error');
           return;
         }
-        const base = createInitialState();
+        const base = createCleanInitialState();
         state = {
           ...base,
           ...parsed,
@@ -1532,7 +1600,7 @@
 
     /**
      * ============================================================================
-     * إدارة المودال العام
+     * إدارة المودال العام والتهيئة عند تحميل الصفحة
      * ============================================================================
      */
     function openModal(title, htmlContent) {
@@ -1550,7 +1618,6 @@
       if (backdrop) backdrop.classList.add('hidden');
     }
 
-    // إغلاق المودال عند الضغط على الخلفية الداكنة
     document.addEventListener('DOMContentLoaded', () => {
       const backdrop = document.getElementById('modal-backdrop');
       if (backdrop) {
@@ -1559,7 +1626,6 @@
         });
       }
 
-      // دعم مفتاح Escape لإغلاق المودال أو القوائم
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
           closeModal();
@@ -1570,20 +1636,17 @@
         }
       });
 
-      // التحقق من رابط تسجيل العميل في العنوان إن وجد
-      if (isClientLinkEntry()) {
-        state.clientLocked = true;
+      // ضبط المسار عند الدخول من رابط العميل المعزول (?register=1 | ?register=client | ?mode=client | #register)
+      if (isLockedClient) {
         state.role = 'client';
-        const hasValidVilla = state.villas.some(v => v.id === state.activeClientVillaId);
-        if (!hasValidVilla) {
-          state.activeClientVillaId = '';
+        const myVilla = getLockedClientVilla();
+        if (myVilla) {
+          state.currentView = 'client_portal';
+          state.history = ['client_portal'];
+        } else {
           state.currentView = 'client_register';
           state.history = ['client_register'];
-        } else {
-          state.currentView = 'dashboard';
-          state.history = ['dashboard'];
         }
-        saveState();
       }
 
       setupPwaManifestAndServiceWorker();
@@ -1594,11 +1657,12 @@
 
     /**
      * ============================================================================
-     * التصيير الرئيسي للواجهة (مهندس / عميل / الصفحات الفرعية)
+     * التصيير الرئيسي للواجهة (مهندس / عميل معزول / معاينة عميل)
      * ============================================================================
      */
     function render() {
-      updateHeaderControls();
+      renderEngineerToolbarSlot();
+      updateBackButtonState();
       updateBellBadge();
       renderNotificationsDrawer();
       updateInstallButtonsLabel();
@@ -1606,16 +1670,33 @@
       const main = document.getElementById('main-content');
       if (!main) return;
 
-      if (state.role === 'client') {
-        if (state.currentView === 'client_register' || (state.clientLocked && !state.activeClientVillaId)) {
-          main.innerHTML = renderClientRegisterView();
-          return;
+      // 1. وضع رابط العميل المعزول تماماً
+      if (isLockedClient) {
+        const myVilla = getLockedClientVilla();
+        if (!myVilla || state.currentView === 'client_register') {
+          main.innerHTML = renderIsolatedClientRegistrationAndLogin();
+        } else {
+          main.innerHTML = renderClientPortal(myVilla, true);
         }
-        main.innerHTML = renderClientView();
         return;
       }
 
-      // وضع المهندس
+      // 2. وضع معاينة العميل من لوحة المهندس
+      if (state.role === 'client') {
+        if (state.currentView === 'client_register') {
+          main.innerHTML = renderIsolatedClientRegistrationAndLogin();
+          return;
+        }
+        const previewVilla =
+          state.villas.find(v => v.id === state.previewClientVillaId) || state.villas[0] || null;
+        if (previewVilla && state.previewClientVillaId !== previewVilla.id) {
+          state.previewClientVillaId = previewVilla.id;
+        }
+        main.innerHTML = renderClientPortal(previewVilla, false);
+        return;
+      }
+
+      // 3. وضع المهندس
       switch (state.currentView) {
         case 'villas':
           main.innerHTML = renderVillasManagementView();
@@ -1627,7 +1708,7 @@
           main.innerHTML = renderComplaintsView();
           break;
         case 'client_register':
-          main.innerHTML = renderClientRegisterView();
+          main.innerHTML = renderIsolatedClientRegistrationAndLogin();
           break;
         case 'dashboard':
         default:
@@ -1636,39 +1717,89 @@
       }
     }
 
-    function updateHeaderControls() {
-      const toolbar = document.getElementById('engineer-toolbar');
-      const isIsolatedClientMode = state.clientLocked || isClientLinkEntry();
-      if (toolbar) {
-        if (isIsolatedClientMode) {
-          toolbar.classList.add('hidden');
-        } else {
-          toolbar.classList.remove('hidden');
-        }
+    function renderEngineerToolbarSlot() {
+      const slot = document.getElementById('engineer-toolbar-slot');
+      if (!slot) return;
+
+      // في وضع العميل المعزول لا يتم حقن شريط المهندس نهائياً في الصفحة
+      if (isLockedClient) {
+        slot.innerHTML = '';
+        return;
       }
 
+      const isEng = state.role === 'engineer';
+      const engClass = isEng
+        ? 'bg-brand-primary text-white border-brand-primary shadow-sm'
+        : 'bg-white text-gray-800 border-gray-200 hover:bg-gray-50';
+      const cliClass = !isEng
+        ? 'bg-brand-primary text-white border-brand-primary shadow-sm'
+        : 'bg-white text-gray-800 border-gray-200 hover:bg-gray-50';
+
+      slot.innerHTML = `
+        <section class="bg-[#eef3ec] rounded-2xl p-3 border border-[#dce6d8] space-y-2.5">
+          <div class="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onclick="switchRole('engineer')"
+              class="btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border ${engClass}"
+            >
+              <span>👷‍♂️</span>
+              <span>لوحة المهندس</span>
+            </button>
+
+            <button
+              type="button"
+              onclick="switchRole('client')"
+              class="btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border ${cliClass}"
+            >
+              <span>👁️</span>
+              <span>معاينة كعميل</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onclick="openCloudModal()"
+              class="btn-press bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 py-2 px-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-2xs"
+            >
+              <span>☁️</span>
+              <span>إعداد السحابة</span>
+            </button>
+
+            <button
+              type="button"
+              onclick="triggerMonthlyPaymentReminders(true)"
+              class="btn-press bg-brand-warm hover:bg-[#faf2cf] text-brand-warmText border border-brand-warmBorder py-2 px-3 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-2xs"
+            >
+              <span>🔔</span>
+              <span>تفعيل الإشعارات</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onclick="handleInstallAppClick()"
+            class="btn-press w-full bg-brand-primary hover:bg-brand-hover text-white py-2.5 px-4 rounded-xl font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs"
+          >
+            <span>📱</span>
+            <span id="top-install-btn-label">تحميل التطبيق على الهاتف</span>
+          </button>
+        </section>
+      `;
+    }
+
+    function updateBackButtonState() {
       const backBtn = document.getElementById('back-btn');
-      if (backBtn) {
-        const drawerOpen = !document.getElementById('notifications-drawer')?.classList.contains('hidden');
-        backBtn.disabled = state.history.length <= 1 && !drawerOpen;
-      }
-
-      const engBtn = document.getElementById('mode-engineer-btn');
-      const cliBtn = document.getElementById('mode-client-btn');
-
-      if (engBtn && cliBtn) {
-        if (state.role === 'engineer') {
-          engBtn.className = 'btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border bg-brand-primary text-white border-brand-primary shadow-sm';
-          cliBtn.className = 'btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border bg-white text-gray-800 border-gray-200 hover:bg-gray-50';
-        } else {
-          cliBtn.className = 'btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border bg-brand-primary text-white border-brand-primary shadow-sm';
-          engBtn.className = 'btn-press py-2.5 px-3 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 transition border bg-white text-gray-800 border-gray-200 hover:bg-gray-50';
-        }
-      }
+      if (!backBtn) return;
+      const drawerOpen = !document.getElementById('notifications-drawer')?.classList.contains('hidden');
+      backBtn.disabled = state.history.length <= 1 && !drawerOpen;
     }
 
     /**
-     * لوحة المهندس الرئيسية: الكروت الأربعة + أزرار الإدارة والعمليات + القائمة السريعة
+     * ============================================================================
+     * لوحة المهندس الرئيسية (تبدأ نظيفة بـ 0 فيلات)
+     * ============================================================================
      */
     function renderEngineerDashboard() {
       const stats = getStats();
@@ -1693,7 +1824,7 @@
             class="cursor-pointer bg-white hover:border-brand-border rounded-2xl p-4 card-shadow border border-gray-100 transition flex flex-col justify-between min-h-[112px]"
           >
             <div class="text-xs sm:text-sm font-bold text-gray-500">الزيارات المنجزة</div>
-            <div class="text-3xl font-extrabold text-brand-primary my-1" dir="ltr">${stats.completedVisits} / ${Math.max(stats.totalVillas, stats.completedVisits)}</div>
+            <div class="text-3xl font-extrabold text-brand-primary my-1" dir="ltr">${stats.completedVisits} / ${stats.totalVillas}</div>
             <div class="text-xs font-bold text-gray-400">خطة الشهر الحالي</div>
           </div>
 
@@ -1756,7 +1887,7 @@
               onclick="navigateTo('client_register')"
               class="text-xs font-bold text-brand-primary hover:underline"
             >
-              صفحة تسجيل العملاء ←
+              نموذج تسجيل العملاء ←
             </button>
           </div>
 
@@ -1772,7 +1903,7 @@
 
             <button
               type="button"
-              onclick="openAddVillaModal(false)"
+              onclick="openAddVillaModal()"
               class="btn-press bg-brand-primary hover:bg-brand-hover text-white py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
             >
               <span>➕</span>
@@ -1780,7 +1911,7 @@
             </button>
           </div>
 
-          <div class="grid grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
               onclick="startNewMonthlyCycle()"
@@ -1792,35 +1923,27 @@
 
             <button
               type="button"
-              onclick="clearDemoData()"
-              class="btn-press bg-[#fff2f2] hover:bg-[#ffe4e4] text-red-600 border border-red-200 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5"
+              onclick="handleInstallAppClick()"
+              class="btn-press bg-brand-soft hover:bg-[#d8ebd2] text-brand-dark border border-brand-border py-2.5 px-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5"
             >
-              <span>🗑️</span>
-              <span>مسح التجريبي</span>
+              <span>📱</span>
+              <span>تحميل التطبيق على الهاتف</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onclick="handleInstallAppClick()"
-            class="btn-press w-full bg-brand-soft hover:bg-[#d8ebd2] text-brand-dark border border-brand-border py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2"
-          >
-            <span>📱</span>
-            <span>تحميل التطبيق على الهاتف</span>
-          </button>
         </section>
 
         <!-- بطاقة عرض الاشتراكات السريعة أو الفيلات -->
         <section class="bg-white rounded-2xl p-4 card-shadow border border-gray-100 space-y-3 fade-in">
           <div class="flex items-center justify-between">
             <h2 class="text-sm font-extrabold text-gray-800">متابعة الفيلات والتحصيل السريع</h2>
-            <button type="button" onclick="navigateTo('villas')" class="text-xs font-extrabold text-brand-primary hover:underline">
-              عرض الكل
-            </button>
+            ${state.villas.length > 0
+              ? `<button type="button" onclick="navigateTo('villas')" class="text-xs font-extrabold text-brand-primary hover:underline">عرض الكل</button>`
+              : `<button type="button" onclick="loadSampleDataForEngineer()" class="text-[11px] font-bold text-gray-500 hover:text-brand-primary underline">+ إضافة نموذج تجريبي للمعاينة</button>`
+            }
           </div>
           ${state.villas.length === 0
             ? `<div class="bg-[#fafbfa] rounded-xl p-6 text-center text-gray-400 text-xs sm:text-sm font-bold border border-gray-100">
-                لا توجد فيلات لعرض الاشتراكات. اضغط "إضافة فيلا جديدة" للبدء.
+                لا توجد فيلات مسجلة حالياً. اضغط "إضافة فيلا جديدة" أو انسخ رابط تسجيل العملاء.
                </div>`
             : `<div class="space-y-2.5">
                 ${state.villas.slice(0, 4).map(v => renderVillaCompactRow(v)).join('')}
@@ -1831,13 +1954,19 @@
     }
 
     function renderVillaCompactRow(villa) {
-      const waUrl = buildWhatsAppUrl(villa.phone, villa.villaName);
+      const waUrl = buildWhatsAppUrl(
+        villa.phone,
+        `مرحباً بكم من Landy for Landscape بخصوص صيانة حديقة ${villa.villaName}.`
+      );
       return `
         <div class="p-3 rounded-xl bg-[#f9fbf8] border border-[#e3ede0] flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <div>
               <div class="text-sm font-extrabold text-gray-900">${escapeHtml(villa.villaName)}</div>
-              <div class="text-xs text-gray-500 font-semibold">${escapeHtml(villa.clientName)} • ${Array.isArray(villa.visits) ? villa.visits.length : 0} زيارة</div>
+              <div class="text-xs text-gray-500 font-semibold">
+                ${escapeHtml(villa.clientName)} • ${Array.isArray(villa.visits) ? villa.visits.length : 0} زيارة
+                ${villa.monthlyFee ? `• <span class="text-brand-dark font-extrabold">${escapeHtml(villa.monthlyFee)} ج.م</span>` : ''}
+              </div>
             </div>
             <div class="flex items-center gap-1.5">
               <button
@@ -1887,7 +2016,7 @@
             </div>
             <button
               type="button"
-              onclick="openAddVillaModal(false)"
+              onclick="openAddVillaModal()"
               class="btn-press bg-brand-primary hover:bg-brand-hover text-white px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
             >
               <span>➕</span>
@@ -1899,7 +2028,10 @@
             ? `<div class="text-center py-10 text-gray-400 text-sm font-bold">لا توجد فيلات مسجلة حالياً.</div>`
             : `<div class="space-y-3">
                 ${state.villas.map(villa => {
-                  const waUrl = buildWhatsAppUrl(villa.phone, villa.villaName);
+                  const waUrl = buildWhatsAppUrl(
+                    villa.phone,
+                    `مرحباً بكم من Landy for Landscape بخصوص صيانة حديقة ${villa.villaName}.`
+                  );
                   const visits = Array.isArray(villa.visits) ? villa.visits : [];
                   return `
                     <article class="p-4 rounded-2xl border border-[#dce7d8] bg-[#fbfdfb] space-y-3">
@@ -1914,6 +2046,11 @@
                             }">
                               ${villa.paidCurrentCycle ? '✓ مسدد للدورة الحالية' : 'بانتظار السداد'}
                             </span>
+                            ${villa.monthlyFee ? `
+                              <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-gray-100 text-gray-700">
+                                الاشتراك: ${escapeHtml(villa.monthlyFee)} ج.م
+                              </span>
+                            ` : ''}
                           </div>
                           <div class="text-xs font-bold text-gray-600 mt-0.5">العميل: ${escapeHtml(villa.clientName)} • ${escapeHtml(villa.area || '')}</div>
                         </div>
@@ -1974,10 +2111,10 @@
 
                         <button
                           type="button"
-                          onclick="state.activeClientVillaId='${villa.id}'; switchRole('client');"
+                          onclick="state.previewClientVillaId='${villa.id}'; switchRole('client');"
                           class="btn-press py-2 px-3 rounded-xl bg-white hover:bg-gray-50 text-gray-800 border border-gray-200 text-xs font-extrabold"
                         >
-                          👁️ عرض كعميل
+                          👁️ معاينة كعميل
                         </button>
                       </div>
 
@@ -2000,7 +2137,7 @@
     }
 
     /**
-     * صفحة الاشتراكات والتحصيل (تفعيل السداد بزر تم السداد + إرسال إشعارات أول الشهر)
+     * صفحة الاشتراكات والتحصيل (زر تم السداد + إرسال إشعارات أول الشهر)
      */
     function renderSubscriptionsView() {
       const paidCount = state.villas.filter(v => v.paidCurrentCycle).length;
@@ -2026,11 +2163,17 @@
             ? `<div class="text-center py-8 text-gray-400 text-sm font-bold">لا توجد فيلات لعرض الاشتراكات.</div>`
             : `<div class="space-y-2.5">
                 ${state.villas.map(villa => {
-                  const waUrl = buildWhatsAppUrl(villa.phone, villa.villaName);
+                  const waUrl = buildWhatsAppUrl(
+                    villa.phone,
+                    `مرحباً بكم من Landy for Landscape بخصوص اشتراك صيانة حديقة ${villa.villaName}.`
+                  );
                   return `
                     <div class="p-3.5 rounded-xl border border-gray-200 bg-[#fcfdfb] flex items-center justify-between gap-2 flex-wrap">
                       <div class="space-y-0.5">
-                        <div class="font-extrabold text-sm text-gray-900">${escapeHtml(villa.villaName)}</div>
+                        <div class="font-extrabold text-sm text-gray-900">
+                          ${escapeHtml(villa.villaName)}
+                          ${villa.monthlyFee ? `<span class="text-xs text-brand-primary font-extrabold mr-1">(${escapeHtml(villa.monthlyFee)} ج.م)</span>` : ''}
+                        </div>
                         <div class="text-xs text-gray-500 font-semibold">${escapeHtml(villa.clientName)} • <span dir="ltr">${escapeHtml(villa.phone || 'بدون رقم')}</span></div>
                       </div>
                       <div class="flex items-center gap-2">
@@ -2075,7 +2218,9 @@
             : `<div class="space-y-3">
                 ${state.complaints.map(comp => {
                   const villa = state.villas.find(v => v.id === comp.villaId);
-                  const waUrl = villa ? buildWhatsAppUrl(villa.phone, villa.villaName) : '';
+                  const waUrl = villa
+                    ? buildWhatsAppUrl(villa.phone, `مرحباً ${villa.clientName}، بخصوص بلاغكم في حديقة ${villa.villaName}:`)
+                    : '';
                   const isOpen = comp.status === 'open';
                   return `
                     <article class="p-4 rounded-2xl border ${isOpen ? 'border-amber-200 bg-amber-50/40' : 'border-gray-200 bg-gray-50/60'} space-y-2.5">
@@ -2127,29 +2272,19 @@
     }
 
     /**
-     * صفحة تسجيل عميل جديد / مشاركة رابط التسجيل
+     * ============================================================================
+     * شاشة تسجيل عميل جديد أو تسجيل الدخول برقم الموبايل (نظيفة ومعزولة تماماً)
+     * ============================================================================
      */
-    function renderClientRegisterView() {
-      const isIsolatedClientMode = state.clientLocked || isClientLinkEntry();
+    function renderIsolatedClientRegistrationAndLogin() {
       return `
         <section class="bg-white rounded-2xl p-5 card-shadow border border-gray-100 space-y-4 fade-in">
-          <div class="flex items-center justify-between gap-2 flex-wrap border-b border-gray-100 pb-3">
-            <div>
-              <h1 class="text-base sm:text-lg font-extrabold text-gray-900">تسجيل عميل وفيلا جديدة في Landy for Landscape</h1>
-              <p class="text-xs text-gray-500 font-semibold">سجّل بيانات العميل والفيلا لمتابعة الزيارات والصور والبلاغات</p>
-            </div>
-            ${!isIsolatedClientMode ? `
-              <button
-                type="button"
-                onclick="copyClientRegistrationLink()"
-                class="btn-press bg-brand-soft hover:bg-[#d8ebd2] text-brand-dark border border-brand-border px-3 py-2 rounded-xl text-xs font-extrabold"
-              >
-                🔗 نسخ رابط التسجيل
-              </button>
-            ` : ''}
+          <div class="border-b border-gray-100 pb-3 space-y-1">
+            <h1 class="text-base sm:text-lg font-extrabold text-gray-900">تسجيل عميل وفيلا جديدة في Landy for Landscape</h1>
+            <p class="text-xs text-gray-500 font-semibold">سجّل بيانات العميل والفيلا لمتابعة الزيارات والصور والبلاغات</p>
           </div>
 
-          <form onsubmit="submitAddVilla(event, true)" class="space-y-3">
+          <form onsubmit="submitClientRegistration(event)" class="space-y-3">
             <div>
               <label class="block text-xs font-extrabold text-gray-700 mb-1">اسم الفيلا *</label>
               <input type="text" name="villaName" required placeholder="مثال: فيلا الريحان 10"
@@ -2180,6 +2315,27 @@
             </button>
           </form>
 
+          <!-- تسجيل الدخول للعميل المسجل مسبقاً برقم الموبايل -->
+          <div class="border-t border-gray-100 pt-4 space-y-2.5">
+            <div class="text-xs font-extrabold text-gray-700">مسجل لدينا بالفعل؟ ادخل برقم موبايلك:</div>
+            <form onsubmit="submitClientLoginByPhone(event)" class="flex items-center gap-2">
+              <input
+                type="tel"
+                name="loginPhone"
+                required
+                placeholder="010xxxxxxxx"
+                dir="ltr"
+                class="flex-1 rounded-xl border border-gray-300 px-3 py-2 text-sm text-left focus:outline-none focus:border-brand-primary"
+              />
+              <button
+                type="submit"
+                class="btn-press px-4 py-2 rounded-xl bg-brand-soft hover:bg-[#d8ebd2] text-brand-dark border border-brand-border text-xs sm:text-sm font-extrabold shrink-0"
+              >
+                دخول لحسابي
+              </button>
+            </form>
+          </div>
+
           <button
             type="button"
             onclick="handleInstallAppClick()"
@@ -2193,26 +2349,29 @@
     }
 
     /**
-     * واجهة العميل:
-     * - اختيار الفيلا / تسجيل خروج العميل
-     * - تنبيه السداد الشهري بدون إظهار قيمة المبلغ
+     * ============================================================================
+     * بوابة العميل الشخصية:
+     * - في وضع الرابط المعزول (isLockedClient = true) تعرض فيلا العميل فقط بدون أي قائمة لعملاء آخرين
+     * - تنبيه السداد الشهري بدون إظهار قيمة المبلغ نهائياً
      * - تفاصيل الزيارات المنفذة (الخدمات الخمس + ملاحظات + صور قبل وبعد)
      * - نموذج إرسال شكوى أو عطل أو ملحوظة للمهندس
+     * ============================================================================
      */
-    function renderClientView() {
-      const currentVilla =
-        state.villas.find(v => v.id === state.activeClientVillaId) || state.villas[0] || null;
-
-      if (currentVilla && state.activeClientVillaId !== currentVilla.id) {
-        state.activeClientVillaId = currentVilla.id;
-      }
-
+    function renderClientPortal(currentVilla, isolatedMode) {
       const clientComplaints = currentVilla
         ? state.complaints.filter(c => c.villaId === currentVilla.id)
         : [];
 
       const visits = currentVilla && Array.isArray(currentVilla.visits) ? currentVilla.visits : [];
-      const waUrl = currentVilla ? buildWhatsAppUrl(currentVilla.phone, currentVilla.villaName) : '';
+      const contactPhone = state.engineerPhone || (currentVilla ? currentVilla.phone : '');
+      const waUrl = contactPhone
+        ? buildWhatsAppUrl(
+            contactPhone,
+            currentVilla
+              ? `مرحباً Landy for Landscape، معكم ${currentVilla.clientName} بخصوص حديقة ${currentVilla.villaName}.`
+              : 'مرحباً Landy for Landscape.'
+          )
+        : '';
 
       return `
         <!-- بطاقة حساب العميل وتسجيل الخروج -->
@@ -2223,16 +2382,31 @@
               <h1 class="text-base sm:text-lg font-extrabold text-gray-900">
                 ${currentVilla ? escapeHtml(currentVilla.villaName) : 'لا يوجد حساب عميل نشط'}
               </h1>
+              ${currentVilla ? `<div class="text-xs font-bold text-gray-500">${escapeHtml(currentVilla.clientName)}</div>` : ''}
             </div>
 
-            <button
-              type="button"
-              onclick="clientLogout()"
-              class="btn-press px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-extrabold flex items-center gap-1.5"
-            >
-              <span>🚪</span>
-              <span>تسجيل خروج</span>
-            </button>
+            <div class="flex items-center gap-2">
+              ${waUrl ? `
+                <a
+                  href="${waUrl}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn-press px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#1ebe5b] text-white text-xs font-extrabold flex items-center gap-1"
+                >
+                  <span>واتساب</span>
+                  <span>💬</span>
+                </a>
+              ` : ''}
+
+              <button
+                type="button"
+                onclick="clientLogout()"
+                class="btn-press px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-extrabold flex items-center gap-1.5"
+              >
+                <span>🚪</span>
+                <span>تسجيل خروج</span>
+              </button>
+            </div>
           </div>
 
           <button
@@ -2244,45 +2418,31 @@
             <span>تحميل التطبيق على الهاتف</span>
           </button>
 
-          ${state.villas.length > 0 ? `
-            <div class="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-gray-100">
-              <div class="flex items-center gap-2 flex-1 min-w-[200px]">
-                <label for="client-villa-select" class="text-xs font-extrabold text-gray-600 shrink-0">الفيلا المسجلة:</label>
-                <select
-                  id="client-villa-select"
-                  onchange="state.activeClientVillaId = this.value; saveState(); render();"
-                  class="w-full rounded-xl border border-gray-300 bg-[#fafbfa] px-3 py-1.5 text-xs font-extrabold text-gray-800 focus:outline-none focus:border-brand-primary"
-                >
-                  ${state.villas.map(v => `
-                    <option value="${v.id}" ${currentVilla && v.id === currentVilla.id ? 'selected' : ''}>
-                      ${escapeHtml(v.villaName)} — ${escapeHtml(v.clientName)}
-                    </option>
-                  `).join('')}
-                </select>
-              </div>
-
-              ${waUrl ? `
-                <a
-                  href="${waUrl}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="btn-press px-3 py-1.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5b] text-white text-xs font-extrabold flex items-center gap-1"
-                >
-                  <span>واتساب</span>
-                  <span>💬</span>
-                </a>
-              ` : ''}
+          ${!isolatedMode && state.villas.length > 1 ? `
+            <div class="flex items-center gap-2 pt-2 border-t border-gray-100">
+              <label for="preview-villa-select" class="text-xs font-extrabold text-gray-600 shrink-0">معاينة فيلا:</label>
+              <select
+                id="preview-villa-select"
+                onchange="state.previewClientVillaId = this.value; saveState(); render();"
+                class="w-full rounded-xl border border-gray-300 bg-[#fafbfa] px-3 py-1.5 text-xs font-extrabold text-gray-800 focus:outline-none focus:border-brand-primary"
+              >
+                ${state.villas.map(v => `
+                  <option value="${v.id}" ${currentVilla && v.id === currentVilla.id ? 'selected' : ''}>
+                    ${escapeHtml(v.villaName)} — ${escapeHtml(v.clientName)}
+                  </option>
+                `).join('')}
+              </select>
             </div>
-          ` : `
+          ` : ''}
+
+          ${!currentVilla ? `
             <div class="p-3 rounded-xl bg-gray-50 text-xs text-gray-600 font-bold flex items-center justify-between gap-2">
-              <span>لا توجد فيلات مسجلة حالياً.</span>
-              <button type="button" onclick="openAddVillaModal(true)" class="px-3 py-1.5 rounded-xl bg-brand-primary text-white font-extrabold">
+              <span>لا توجد فيلا مسجلة حالياً للمعاينة.</span>
+              <button type="button" onclick="navigateTo('client_register')" class="px-3 py-1.5 rounded-xl bg-brand-primary text-white font-extrabold">
                 تسجيل عميل جديد
               </button>
             </div>
-          `}
-
-          ${currentVilla ? `
+          ` : `
             <!-- إشعار السداد الشهري بدون إظهار قيمة السداد -->
             <div class="p-3.5 rounded-xl border ${
               currentVilla.paidCurrentCycle
@@ -2297,7 +2457,7 @@
                 }
               </div>
             </div>
-          ` : ''}
+          `}
         </section>
 
         ${currentVilla ? `
@@ -2335,7 +2495,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                           ${visit.beforeImage ? `
                             <div class="space-y-1">
-                              <div class="text-[11px] font-extrabold text-gray-600">قبل العمل</div>
+                              <div class="text-[11px] font-extrabold text-gray-600">صورة قبل</div>
                               <img src="${visit.beforeImage}" alt="صورة قبل العمل"
                                 onerror="this.style.display='none'"
                                 class="w-full h-40 object-cover rounded-xl border border-gray-200" />
@@ -2343,7 +2503,7 @@
                           ` : ''}
                           ${visit.afterImage ? `
                             <div class="space-y-1">
-                              <div class="text-[11px] font-extrabold text-brand-dark">بعد العمل</div>
+                              <div class="text-[11px] font-extrabold text-brand-dark">صورة بعد</div>
                               <img src="${visit.afterImage}" alt="صورة بعد العمل"
                                 onerror="this.style.display='none'"
                                 class="w-full h-40 object-cover rounded-xl border border-brand-border" />
