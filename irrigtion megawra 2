@@ -1173,7 +1173,7 @@
                 <div class="header-icon-box">💧</div>
                 <div>
                     <h1 class="header-title">متابعة صيانة الري - ١٢ زونة</h1>
-                    <p class="header-subtitle">لوحة تحكم مهندس الصيانة • تحديث فوري</p>
+                    <p class="header-subtitle">لوحة تحكم مهندس الصيانة • <span id="cloud-status-text">مزامنة سحابية لحظية</span></p>
                 </div>
             </div>
             <button type="button" class="share-btn" onclick="openShareModal()">
@@ -1493,6 +1493,9 @@
         (function () {
             'use strict';
 
+            var FIREBASE_DB_URL = 'https://irrigation-megwra-2-default-rtdb.europe-west1.firebasedatabase.app';
+            var FIREBASE_ZONES_ENDPOINT = FIREBASE_DB_URL + '/irrigation_app/zones.json';
+
             var STORAGE_KEY = 'irrigation_zones_data_v4';
             var WORKER_PROFILE_KEY = 'irrigation_worker_saved_profile_v4';
             var ACTIVE_SHIFT_KEY = 'irrigation_active_worker_shift_v1';
@@ -1560,7 +1563,7 @@
             function isDirectWorkerHash() {
                 var hash = (window.location.hash || '').toLowerCase();
                 var search = (window.location.search || '').toLowerCase();
-                return hash === '#worker' || hash.indexOf('worker') !== -1 || search.indexOf('role=worker') !== -1;
+                return hash === '#worker' || hash.indexOf('worker') !== -1 || search.indexOf('role=worker') !== -1 || search.indexOf('worker') !== -1;
             }
 
             // =====================================================
@@ -1712,13 +1715,76 @@
                     }
                 } catch (e) {}
                 state.zones = buildInitialDemoZones();
-                saveZones();
+                saveZonesLocalOnly();
             }
 
-            function saveZones() {
+            function saveZonesLocalOnly() {
                 try {
                     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.zones));
                 } catch (e) {}
+            }
+
+            function setCloudStatus(label) {
+                var el = document.getElementById('cloud-status-text');
+                if (el) el.textContent = label;
+            }
+
+            function syncZonesToCloud() {
+                try {
+                    setCloudStatus('جاري الحفظ بالسحابة...');
+                    fetch(FIREBASE_ZONES_ENDPOINT, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(state.zones)
+                    })
+                    .then(function (res) {
+                        if (!res.ok) throw new Error('Firebase PUT failed');
+                        setCloudStatus('متصل بالسحابة لحظياً');
+                    })
+                    .catch(function () {
+                        setCloudStatus('وضع محلي (بانتظار السحابة)');
+                    });
+                } catch (e) {
+                    setCloudStatus('وضع محلي (بانتظار السحابة)');
+                }
+            }
+
+            function pullZonesFromCloud(isInitialBoot) {
+                try {
+                    fetch(FIREBASE_ZONES_ENDPOINT + '?t=' + Date.now(), {
+                        method: 'GET',
+                        cache: 'no-store'
+                    })
+                    .then(function (res) {
+                        if (!res.ok) throw new Error('Firebase GET failed');
+                        return res.json();
+                    })
+                    .then(function (cloudData) {
+                        if (Array.isArray(cloudData) && cloudData.length === 12) {
+                            var serializedCloud = JSON.stringify(cloudData);
+                            var serializedCurrent = JSON.stringify(state.zones);
+                            if (serializedCloud !== serializedCurrent) {
+                                state.zones = cloudData;
+                                saveZonesLocalOnly();
+                                render();
+                            }
+                            setCloudStatus('متصل بالسحابة لحظياً');
+                        } else if (cloudData === null && isInitialBoot) {
+                            // تهيئة قاعدة البيانات لأول مرة بالبيانات الافتراضية للـ 12 زونة
+                            syncZonesToCloud();
+                        }
+                    })
+                    .catch(function () {
+                        setCloudStatus('وضع محلي (بانتظار السحابة)');
+                    });
+                } catch (e) {
+                    setCloudStatus('وضع محلي (بانتظار السحابة)');
+                }
+            }
+
+            function saveZones() {
+                saveZonesLocalOnly();
+                syncZonesToCloud();
             }
 
             window.addEventListener('storage', function (event) {
@@ -2090,7 +2156,7 @@
 
             function getWorkerUrl() {
                 var base = window.location.href.split('#')[0].split('?')[0];
-                return base + '#worker';
+                return base + '?role=worker';
             }
 
             window.openShareModal = function () {
@@ -2459,6 +2525,10 @@
                 state.workerStep = initialShift ? 'report' : 'login';
             }
             render();
+            pullZonesFromCloud(true);
+            setInterval(function () {
+                pullZonesFromCloud(false);
+            }, 4000);
         })();
     </script>
 </body>
